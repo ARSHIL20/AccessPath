@@ -1,0 +1,159 @@
+{
+  "entities": {
+    "PrivateUserProfile": {
+      "title": "PrivateUserProfile",
+      "description": "Private user account profile containing PII, restricted strictly to the owning UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "fullName": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "phone": { "type": "string" },
+        "location": { "type": "string" },
+        "bio": { "type": "string" },
+        "avatarIndex": { "type": "integer" },
+        "preferredProfileId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "ServerTimestamp set on create." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "ServerTimestamp set on create/update." }
+      },
+      "required": ["userId", "fullName", "preferredProfileId", "createdAt", "updatedAt"]
+    },
+    "AccessibilityPreferencesDoc": {
+      "title": "AccessibilityPreferencesDoc",
+      "description": "Private accessibility preferences, family requirements, and privacy controls.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "activeProfileId": { "type": "string" },
+        "essentialRequirements": { "type": "array" },
+        "preferredRequirements": { "type": "array" },
+        "familyModeEnabled": { "type": "boolean" },
+        "minimizeLocationCollection": { "type": "boolean" },
+        "shareProfileInReviews": { "type": "boolean" },
+        "hidePersonalChecklistNotes": { "type": "boolean" },
+        "preferredLanguage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "activeProfileId", "minimizeLocationCollection", "shareProfileInReviews", "hidePersonalChecklistNotes", "createdAt", "updatedAt"]
+    },
+    "UserBookmarkDoc": {
+      "title": "UserBookmarkDoc",
+      "description": "Private bookmarked venue reference scoped to a single user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "placeId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "placeId", "createdAt"]
+    },
+    "UserVisitPlanDoc": {
+      "title": "UserVisitPlanDoc",
+      "description": "Private Before-You-Go visit plan and checklist notes.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "placeId": { "type": "string" },
+        "plannedDateLabel": { "type": "string" },
+        "notes": { "type": "string" },
+        "checklistItems": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "placeId", "plannedDateLabel", "createdAt", "updatedAt"]
+    },
+    "CommunityVenueDoc": {
+      "title": "CommunityVenueDoc",
+      "description": "User-contributed accessibility venue record (contains zero user PII).",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "address": { "type": "string" },
+        "neighborhood": { "type": "string" },
+        "description": { "type": "string" },
+        "openingHours": { "type": "string" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "supportedTags": { "type": "array" },
+        "amenityDetails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorUid", "name", "category", "address", "neighborhood", "createdAt", "updatedAt"]
+    },
+    "CommunityReviewDoc": {
+      "title": "CommunityReviewDoc",
+      "description": "Structured accessibility review contributed by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string" },
+        "placeId": { "type": "string" },
+        "authorDisplayName": { "type": "string" },
+        "authorRole": { "type": "string" },
+        "stepFreeRating": { "type": "integer" },
+        "liftsRating": { "type": "integer" },
+        "washroomsRating": { "type": "integer" },
+        "seatingRating": { "type": "integer" },
+        "wayfindingRating": { "type": "integer" },
+        "comment": { "type": "string" },
+        "helpfulCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorUid", "placeId", "authorDisplayName", "authorRole", "stepFreeRating", "liftsRating", "washroomsRating", "seatingRating", "wayfindingRating", "comment", "helpfulCount", "createdAt", "updatedAt"]
+    },
+    "BarrierReportDoc": {
+      "title": "BarrierReportDoc",
+      "description": "Community barrier report with terminal status locking and expiry.",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string" },
+        "placeId": { "type": "string" },
+        "stageId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "severityName": { "type": "string", "enum": ["LOW", "MODERATE", "HIGH", "CRITICAL"] },
+        "statusName": { "type": "string", "enum": ["ACTIVE", "CONFIRMED", "DISPUTED", "RESOLVED", "EXPIRED"] },
+        "confirmationsCount": { "type": "integer" },
+        "disputesCount": { "type": "integer" },
+        "expiresAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorUid", "placeId", "stageId", "title", "description", "severityName", "statusName", "confirmationsCount", "disputesCount", "expiresAtMillis", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/private_profile/{docId}": {
+      "schema": { "$ref": "#/entities/PrivateUserProfile" },
+      "description": "Owner-only PII profile document."
+    },
+    "/users/{userId}/accessibility_preferences/{docId}": {
+      "schema": { "$ref": "#/entities/AccessibilityPreferencesDoc" },
+      "description": "Owner-only accessibility preferences and privacy controls."
+    },
+    "/users/{userId}/bookmarks/{placeId}": {
+      "schema": { "$ref": "#/entities/UserBookmarkDoc" },
+      "description": "Owner-only saved venue bookmark."
+    },
+    "/users/{userId}/visit_plans/{placeId}": {
+      "schema": { "$ref": "#/entities/UserVisitPlanDoc" },
+      "description": "Owner-only visit checklist and notes."
+    },
+    "/community_venues/{venueId}": {
+      "schema": { "$ref": "#/entities/CommunityVenueDoc" },
+      "description": "Authenticated community-contributed venues."
+    },
+    "/community_reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/CommunityReviewDoc" },
+      "description": "Authenticated structured community accessibility reviews."
+    },
+    "/barrier_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/BarrierReportDoc" },
+      "description": "Authenticated live barrier reports with terminal state locking."
+    }
+  }
+}

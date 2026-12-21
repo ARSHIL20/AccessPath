@@ -1,0 +1,277 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Default-deny catch-all safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened global primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidRating(val) {
+      return val is int && val >= 1 && val <= 5;
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidPrivateUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+             data.preferredProfileId is string && data.preferredProfileId.size() >= 1 && data.preferredProfileId.size() <= 64 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+             (!('location' in data) || (data.location is string && data.location.size() <= 120)) &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() <= 500)) &&
+             (!('avatarIndex' in data) || (data.avatarIndex is int && data.avatarIndex >= 0 && data.avatarIndex <= 10)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAccessibilityPreferences(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.activeProfileId is string && data.activeProfileId.size() >= 1 && data.activeProfileId.size() <= 64 &&
+             data.minimizeLocationCollection is bool &&
+             data.shareProfileInReviews is bool &&
+             data.hidePersonalChecklistNotes is bool &&
+             (!('familyModeEnabled' in data) || data.familyModeEnabled is bool) &&
+             (!('preferredLanguage' in data) || (data.preferredLanguage is string && data.preferredLanguage in ['en', 'hi'])) &&
+             (!('essentialRequirements' in data) || (data.essentialRequirements is list && data.essentialRequirements.size() <= 20 && (data.essentialRequirements.size() == 0 || data.essentialRequirements[0] is string))) &&
+             (!('preferredRequirements' in data) || (data.preferredRequirements is list && data.preferredRequirements.size() <= 20 && (data.preferredRequirements.size() == 0 || data.preferredRequirements[0] is string))) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBookmark(data, userId, placeId) {
+      return data.userId is string && data.userId == userId &&
+             data.placeId is string && data.placeId == placeId &&
+             isValidId(data.placeId) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidVisitPlan(data, userId, placeId) {
+      return data.userId is string && data.userId == userId &&
+             data.placeId is string && data.placeId == placeId &&
+             isValidId(data.placeId) &&
+             data.plannedDateLabel is string && data.plannedDateLabel.size() >= 1 && data.plannedDateLabel.size() <= 100 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000)) &&
+             (!('checklistItems' in data) || (data.checklistItems is list && data.checklistItems.size() <= 30 && (data.checklistItems.size() == 0 || data.checklistItems[0] is string))) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCommunityVenue(data) {
+      return data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 140 &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+             data.address is string && data.address.size() >= 2 && data.address.size() <= 200 &&
+             data.neighborhood is string && data.neighborhood.size() >= 1 && data.neighborhood.size() <= 100 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
+             (!('openingHours' in data) || (data.openingHours is string && data.openingHours.size() <= 120)) &&
+             (!('lat' in data) || (data.lat is number && data.lat >= -90 && data.lat <= 90)) &&
+             (!('lng' in data) || (data.lng is number && data.lng >= -180 && data.lng <= 180)) &&
+             (!('supportedTags' in data) || (data.supportedTags is list && data.supportedTags.size() <= 10 && (data.supportedTags.size() == 0 || data.supportedTags[0] is string))) &&
+             (!('amenityDetails' in data) || (data.amenityDetails is list && data.amenityDetails.size() <= 25 && (data.amenityDetails.size() == 0 || data.amenityDetails[0] is string))) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCommunityReview(data) {
+      return data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             isValidId(data.placeId) &&
+             data.authorDisplayName is string && data.authorDisplayName.size() >= 1 && data.authorDisplayName.size() <= 80 &&
+             data.authorRole is string && data.authorRole.size() >= 1 && data.authorRole.size() <= 60 &&
+             isValidRating(data.stepFreeRating) &&
+             isValidRating(data.liftsRating) &&
+             isValidRating(data.washroomsRating) &&
+             isValidRating(data.seatingRating) &&
+             isValidRating(data.wayfindingRating) &&
+             data.comment is string && data.comment.size() >= 3 && data.comment.size() <= 1000 &&
+             data.helpfulCount is int && data.helpfulCount >= 0 && data.helpfulCount <= 1000000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBarrierReport(data) {
+      return data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             isValidId(data.placeId) &&
+             data.stageId is string && data.stageId.size() >= 1 && data.stageId.size() <= 64 &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
+             data.description is string && data.description.size() >= 3 && data.description.size() <= 600 &&
+             data.severityName is string && data.severityName in ['LOW', 'MODERATE', 'HIGH', 'CRITICAL'] &&
+             data.statusName is string && data.statusName in ['ACTIVE', 'CONFIRMED', 'DISPUTED', 'RESOLVED', 'EXPIRED'] &&
+             data.confirmationsCount is int && data.confirmationsCount >= 0 && data.confirmationsCount <= 100000 &&
+             data.disputesCount is int && data.disputesCount >= 0 && data.disputesCount <= 100000 &&
+             data.expiresAtMillis is int && data.expiresAtMillis > 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 4. Strictly Private User Subcollections (Zero-Trust PII & Preferences Isolation)
+    match /users/{userId} {
+      allow read, write: if false;
+
+      match /private_profile/{docId} {
+        allow get: if isOwner(userId) && isValidId(docId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(docId) &&
+                         incoming().keys().hasAll(['userId', 'fullName', 'preferredProfileId', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'fullName', 'email', 'phone', 'location', 'bio', 'avatarIndex', 'preferredProfileId', 'createdAt', 'updatedAt']) &&
+                         isValidPrivateUserProfile(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(docId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidPrivateUserProfile(incoming(), userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'email', 'phone', 'location', 'bio', 'avatarIndex', 'preferredProfileId', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(docId);
+      }
+
+      match /accessibility_preferences/{docId} {
+        allow get: if isOwner(userId) && isValidId(docId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(docId) &&
+                         incoming().keys().hasAll(['userId', 'activeProfileId', 'minimizeLocationCollection', 'shareProfileInReviews', 'hidePersonalChecklistNotes', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'activeProfileId', 'essentialRequirements', 'preferredRequirements', 'familyModeEnabled', 'minimizeLocationCollection', 'shareProfileInReviews', 'hidePersonalChecklistNotes', 'preferredLanguage', 'createdAt', 'updatedAt']) &&
+                         isValidAccessibilityPreferences(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(docId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidAccessibilityPreferences(incoming(), userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['activeProfileId', 'essentialRequirements', 'preferredRequirements', 'familyModeEnabled', 'minimizeLocationCollection', 'shareProfileInReviews', 'hidePersonalChecklistNotes', 'preferredLanguage', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(docId);
+      }
+
+      match /bookmarks/{placeId} {
+        allow get: if isOwner(userId) && isValidId(placeId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(placeId) &&
+                         incoming().keys().hasAll(['userId', 'placeId', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'placeId', 'createdAt']) &&
+                         isValidBookmark(incoming(), userId, placeId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(placeId);
+      }
+
+      match /visit_plans/{placeId} {
+        allow get: if isOwner(userId) && isValidId(placeId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(placeId) &&
+                         incoming().keys().hasAll(['userId', 'placeId', 'plannedDateLabel', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'placeId', 'plannedDateLabel', 'notes', 'checklistItems', 'createdAt', 'updatedAt']) &&
+                         isValidVisitPlan(incoming(), userId, placeId);
+        allow update: if isOwner(userId) &&
+                         isValidId(placeId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().placeId == existing().placeId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidVisitPlan(incoming(), userId, placeId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['plannedDateLabel', 'notes', 'checklistItems', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(placeId);
+      }
+    }
+
+    // 5. Community-Shared Collections (Authenticated Isolation + No PII)
+    match /community_venues/{venueId} {
+      allow get: if isSignedIn() && isValidId(venueId);
+      allow list: if isSignedIn() && resource.data.authorUid is string;
+      allow create: if isSignedIn() &&
+                       isValidId(venueId) &&
+                       incoming().authorUid == request.auth.uid &&
+                       incoming().keys().hasAll(['authorUid', 'name', 'category', 'address', 'neighborhood', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['authorUid', 'name', 'category', 'address', 'neighborhood', 'description', 'openingHours', 'lat', 'lng', 'supportedTags', 'amenityDetails', 'createdAt', 'updatedAt']) &&
+                       isValidCommunityVenue(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(venueId) &&
+                       existing().authorUid == request.auth.uid &&
+                       incoming().authorUid == existing().authorUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidCommunityVenue(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'address', 'neighborhood', 'description', 'openingHours', 'lat', 'lng', 'supportedTags', 'amenityDetails', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(venueId) && existing().authorUid == request.auth.uid;
+    }
+
+    match /community_reviews/{reviewId} {
+      allow get: if isSignedIn() && isValidId(reviewId);
+      allow list: if isSignedIn() && resource.data.authorUid is string;
+      allow create: if isSignedIn() &&
+                       isValidId(reviewId) &&
+                       incoming().authorUid == request.auth.uid &&
+                       incoming().helpfulCount == 0 &&
+                       incoming().keys().hasAll(['authorUid', 'placeId', 'authorDisplayName', 'authorRole', 'stepFreeRating', 'liftsRating', 'washroomsRating', 'seatingRating', 'wayfindingRating', 'comment', 'helpfulCount', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['authorUid', 'placeId', 'authorDisplayName', 'authorRole', 'stepFreeRating', 'liftsRating', 'washroomsRating', 'seatingRating', 'wayfindingRating', 'comment', 'helpfulCount', 'createdAt', 'updatedAt']) &&
+                       isValidCommunityReview(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(reviewId) &&
+                       incoming().authorUid == existing().authorUid &&
+                       incoming().placeId == existing().placeId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidCommunityReview(incoming()) && (
+                         (existing().authorUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['authorDisplayName', 'authorRole', 'stepFreeRating', 'liftsRating', 'washroomsRating', 'seatingRating', 'wayfindingRating', 'comment', 'updatedAt'])) ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount', 'updatedAt']) &&
+                          (incoming().helpfulCount == existing().helpfulCount + 1 || incoming().helpfulCount == existing().helpfulCount - 1))
+                       );
+      allow delete: if isSignedIn() && isValidId(reviewId) && existing().authorUid == request.auth.uid;
+    }
+
+    match /barrier_reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId);
+      allow list: if isSignedIn() && resource.data.authorUid is string;
+      allow create: if isSignedIn() &&
+                       isValidId(reportId) &&
+                       incoming().authorUid == request.auth.uid &&
+                       incoming().statusName == 'ACTIVE' &&
+                       incoming().confirmationsCount == 1 &&
+                       incoming().disputesCount == 0 &&
+                       incoming().keys().hasAll(['authorUid', 'placeId', 'stageId', 'title', 'description', 'severityName', 'statusName', 'confirmationsCount', 'disputesCount', 'expiresAtMillis', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['authorUid', 'placeId', 'stageId', 'title', 'description', 'severityName', 'statusName', 'confirmationsCount', 'disputesCount', 'expiresAtMillis', 'createdAt', 'updatedAt']) &&
+                       isValidBarrierReport(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(reportId) &&
+                       existing().statusName != 'RESOLVED' &&
+                       incoming().authorUid == existing().authorUid &&
+                       incoming().placeId == existing().placeId &&
+                       incoming().stageId == existing().stageId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidBarrierReport(incoming()) && (
+                         (existing().authorUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'severityName', 'statusName', 'expiresAtMillis', 'updatedAt'])) ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['confirmationsCount', 'updatedAt']) &&
+                          incoming().confirmationsCount == existing().confirmationsCount + 1) ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['disputesCount', 'statusName', 'updatedAt']) &&
+                          incoming().disputesCount == existing().disputesCount + 1) ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['statusName', 'updatedAt']) &&
+                          incoming().statusName == 'RESOLVED')
+                       );
+      allow delete: if isSignedIn() && isValidId(reportId) && existing().authorUid == request.auth.uid;
+    }
+  }
+}

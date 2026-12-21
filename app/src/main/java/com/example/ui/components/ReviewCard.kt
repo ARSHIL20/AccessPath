@@ -4,13 +4,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,11 +36,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.model.AccessibilityCategory
 import com.example.model.Review
+import com.example.ui.theme.AppElevation
+import com.example.ui.theme.AppSpacing
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReviewCard(
     review: Review,
@@ -52,25 +55,24 @@ fun ReviewCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         ),
-        shape = RoundedCornerShape(16.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        shape = MaterialTheme.shapes.medium,
+        elevation = CardDefaults.cardElevation(defaultElevation = AppElevation.subtle)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(AppSpacing.lg)
         ) {
-            // Author info & Rating
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.md)
                 ) {
-                    // Avatar circle with initials
                     val initials = review.authorName.split(" ")
                         .mapNotNull { it.firstOrNull()?.toString() }
                         .take(2)
@@ -79,16 +81,15 @@ fun ReviewCard(
 
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = initials,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontSize = 14.sp
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
 
@@ -100,15 +101,14 @@ fun ReviewCard(
                             Text(
                                 text = review.authorName,
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             if (review.verifiedVisit) {
                                 Icon(
                                     imageVector = Icons.Default.Verified,
-                                    contentDescription = "Verified accessibility visit",
+                                    contentDescription = "Community contributor visit",
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
@@ -120,11 +120,10 @@ fun ReviewCard(
                     }
                 }
 
-                // Overall Score Badge
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Row(
@@ -133,9 +132,8 @@ fun ReviewCard(
                     ) {
                         Text(
                             text = String.format(Locale.US, "%.1f", review.overallRating),
-                            fontWeight = FontWeight.Black,
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.primary
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Icon(
                             imageVector = Icons.Default.Star,
@@ -147,12 +145,12 @@ fun ReviewCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.md))
 
-            // Category breakdown chips
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 CategoryRatingMiniChip("Step-Free", review.stepFreeRating)
                 CategoryRatingMiniChip("Lifts", review.liftsRating)
@@ -161,47 +159,39 @@ fun ReviewCard(
                 CategoryRatingMiniChip("Signs", review.wayfindingRating)
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.md))
 
-            // Written feedback text
             Text(
                 text = review.comment,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                lineHeight = 21.sp
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.sm))
 
-            // Footer helpful action
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.End
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                IconButton(
+                    onClick = onHelpfulClicked,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("helpful_button_${review.id}")
                 ) {
-                    IconButton(
-                        onClick = onHelpfulClicked,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("helpful_button_${review.id}")
-                    ) {
-                        Icon(
-                            imageVector = if (review.isHelpfulMarkedByMe) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
-                            contentDescription = "Mark as helpful",
-                            tint = if (review.isHelpfulMarkedByMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Text(
-                        text = "Helpful (${review.helpfulCount})",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (review.isHelpfulMarkedByMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    Icon(
+                        imageVector = if (review.isHelpfulMarkedByMe) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+                        contentDescription = "Mark review as helpful (${review.helpfulCount} helpful)",
+                        tint = if (review.isHelpfulMarkedByMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
+                Text(
+                    text = "Helpful (${review.helpfulCount})",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (review.isHelpfulMarkedByMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
@@ -212,19 +202,19 @@ private fun CategoryRatingMiniChip(label: String, rating: Int) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
             .semantics {
                 contentDescription = "$label: $rating out of 5 stars"
             }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Text(
                 text = "$label: $rating",
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -232,7 +222,7 @@ private fun CategoryRatingMiniChip(label: String, rating: Int) {
                 imageVector = Icons.Default.Star,
                 contentDescription = null,
                 tint = Color(0xFFEAB308),
-                modifier = Modifier.size(11.dp)
+                modifier = Modifier.size(12.dp)
             )
         }
     }

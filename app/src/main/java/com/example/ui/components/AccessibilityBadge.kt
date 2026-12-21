@@ -11,13 +11,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -25,18 +23,31 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.ScoreLevel
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.NeonGreenPrimary
 import com.example.ui.theme.ScoreChallenging
 import com.example.ui.theme.ScoreChallengingContainer
+import com.example.ui.theme.ScoreChallengingDarkContainer
+import com.example.ui.theme.ScoreChallengingDarkText
 import com.example.ui.theme.ScoreChallengingText
 import com.example.ui.theme.ScoreExcellent
 import com.example.ui.theme.ScoreExcellentContainer
+import com.example.ui.theme.ScoreExcellentDarkContainer
+import com.example.ui.theme.ScoreExcellentDarkText
 import com.example.ui.theme.ScoreExcellentText
 import com.example.ui.theme.ScoreGood
 import com.example.ui.theme.ScoreGoodContainer
 import com.example.ui.theme.ScoreGoodText
 import com.example.ui.theme.ScoreModerate
 import com.example.ui.theme.ScoreModerateContainer
+import com.example.ui.theme.ScoreModerateDarkContainer
+import com.example.ui.theme.ScoreModerateDarkText
 import com.example.ui.theme.ScoreModerateText
+import com.example.ui.theme.SecondaryGreenContainerDark
+import com.example.ui.theme.SecondaryGreenDark
+import com.example.ui.theme.SoftGreen
+import com.example.ui.theme.WarningDark
+import com.example.ui.theme.ErrorDark
 import java.util.Locale
 
 @Composable
@@ -47,11 +58,28 @@ fun AccessibilityScoreBadge(
     modifier: Modifier = Modifier,
     isLarge: Boolean = false
 ) {
+    val isDark = LocalIsDarkTheme.current
     val (bgColor, textColor, starColor) = when (scoreLevel) {
-        ScoreLevel.EXCELLENT -> Triple(ScoreExcellentContainer, ScoreExcellentText, ScoreExcellent)
-        ScoreLevel.GOOD -> Triple(ScoreGoodContainer, ScoreGoodText, ScoreGood)
-        ScoreLevel.MODERATE -> Triple(ScoreModerateContainer, ScoreModerateText, ScoreModerate)
-        ScoreLevel.CHALLENGING -> Triple(ScoreChallengingContainer, ScoreChallengingText, ScoreChallenging)
+        ScoreLevel.EXCELLENT -> if (isDark) {
+            Triple(ScoreExcellentDarkContainer, ScoreExcellentDarkText, NeonGreenPrimary)
+        } else {
+            Triple(ScoreExcellentContainer, ScoreExcellentText, ScoreExcellent)
+        }
+        ScoreLevel.GOOD -> if (isDark) {
+            Triple(SecondaryGreenContainerDark, SoftGreen, SecondaryGreenDark)
+        } else {
+            Triple(ScoreGoodContainer, ScoreGoodText, ScoreGood)
+        }
+        ScoreLevel.MODERATE -> if (isDark) {
+            Triple(ScoreModerateDarkContainer, ScoreModerateDarkText, WarningDark)
+        } else {
+            Triple(ScoreModerateContainer, ScoreModerateText, ScoreModerate)
+        }
+        ScoreLevel.CHALLENGING -> if (isDark) {
+            Triple(ScoreChallengingDarkContainer, ScoreChallengingDarkText, ErrorDark)
+        } else {
+            Triple(ScoreChallengingContainer, ScoreChallengingText, ScoreChallenging)
+        }
     }
 
     val formattedScore = String.format(Locale.US, "%.1f", score)
@@ -126,7 +154,7 @@ fun AccessibilityScoreBadge(
                 )
                 Text(
                     text = "• $label",
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = textColor
                 )

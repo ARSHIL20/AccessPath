@@ -6,10 +6,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -38,12 +38,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.model.AccessibilityCategory
+import com.example.ui.theme.AppSpacing
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddPlaceSheet(
+    isSubmitting: Boolean = false,
+    activeCity: com.example.model.AppCity = com.example.model.SupportedCities.SAN_FRANCISCO,
     onDismiss: () -> Unit,
     onAddPlace: (
         name: String,
@@ -62,18 +64,16 @@ fun AddPlaceSheet(
     var name by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Public Facility") }
     var address by remember { mutableStateOf("") }
-    var neighborhood by remember { mutableStateOf("Downtown") }
+    var neighborhood by remember(activeCity.id) { mutableStateOf(activeCity.shortName) }
     var description by remember { mutableStateOf("") }
     var hours by remember { mutableStateOf("8:00 AM – 8:00 PM Daily") }
 
-    // Accessibility Feature Toggles
     var hasStepFree by remember { mutableStateOf(true) }
     var hasLifts by remember { mutableStateOf(true) }
     var hasWashrooms by remember { mutableStateOf(true) }
     var hasSeating by remember { mutableStateOf(false) }
     var hasWayfinding by remember { mutableStateOf(false) }
 
-    // Additional specific facility toggles
     var hasAutoDoors by remember { mutableStateOf(true) }
     var hasAdultChangingTable by remember { mutableStateOf(false) }
     var hasHearingLoop by remember { mutableStateOf(false) }
@@ -89,55 +89,62 @@ fun AddPlaceSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = AppSpacing.lg)
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 32.dp)
+                .padding(bottom = AppSpacing.xl)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Add Public Venue",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Submit verified venue with accessibility toggles",
+                        text = "Adding to ${activeCity.displayName} • Verified features",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
-                IconButton(onClick = onDismiss) {
-                    Icon(imageVector = Icons.Default.Close, contentDescription = "Close")
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(AppSpacing.minTouchTarget)
+                ) {
+                    Icon(imageVector = Icons.Default.Close, contentDescription = "Close add venue form")
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.md))
 
             OutlinedTextField(
                 value = name,
-                onValueChange = { name = it },
+                onValueChange = {
+                    name = it
+                    errorMessage = null
+                },
                 label = { Text("Venue / Building Name *") },
                 placeholder = { Text("e.g. City Central Postal Hub") },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("add_place_name_input")
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("add_place_name_input")
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.sm))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
             ) {
                 OutlinedTextField(
                     value = category,
                     onValueChange = { category = it },
                     label = { Text("Category *") },
-                    placeholder = { Text("Transit, Museum, Park...") },
+                    placeholder = { Text("Transit, Museum...") },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -152,18 +159,23 @@ fun AddPlaceSheet(
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.sm))
 
             OutlinedTextField(
                 value = address,
-                onValueChange = { address = it },
+                onValueChange = {
+                    address = it
+                    errorMessage = null
+                },
                 label = { Text("Street Address *") },
                 placeholder = { Text("e.g. 100 Civic Blvd") },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("add_place_address_input")
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.sm))
 
             OutlinedTextField(
                 value = hours,
@@ -174,134 +186,87 @@ fun AddPlaceSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.sm))
 
             OutlinedTextField(
                 value = description,
                 onValueChange = { description = it },
                 label = { Text("Accessibility Overview") },
-                placeholder = { Text("Brief description of the entrance ramps, hallways, and accessible route...") },
+                placeholder = { Text("Describe ramps, hallways, and accessible entrances...") },
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.lg))
             HorizontalDivider()
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.md))
 
             Text(
-                text = "Accessibility Feature Toggles:",
+                text = "Accessibility Features",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Toggle on every verified accommodation available on site",
+                text = "Select each feature verified at this venue",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.md))
 
-            // Toggle 1: Step-Free
-            FacilityToggleItem(
-                category = AccessibilityCategory.STEP_FREE,
-                isChecked = hasStepFree,
-                onCheckedChange = { hasStepFree = it }
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+                FacilityToggleItem(
+                    category = AccessibilityCategory.STEP_FREE,
+                    isChecked = hasStepFree,
+                    onCheckedChange = { hasStepFree = it }
+                )
+                FacilityToggleItem(
+                    category = AccessibilityCategory.LIFTS,
+                    isChecked = hasLifts,
+                    onCheckedChange = { hasLifts = it }
+                )
+                FacilityToggleItem(
+                    category = AccessibilityCategory.ACCESSIBLE_WASHROOMS,
+                    isChecked = hasWashrooms,
+                    onCheckedChange = { hasWashrooms = it }
+                )
+                FacilityToggleItem(
+                    category = AccessibilityCategory.SEATING,
+                    isChecked = hasSeating,
+                    onCheckedChange = { hasSeating = it }
+                )
+                FacilityToggleItem(
+                    category = AccessibilityCategory.WAYFINDING,
+                    isChecked = hasWayfinding,
+                    onCheckedChange = { hasWayfinding = it }
+                )
+            }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.md))
 
-            // Toggle 2: Lifts
-            FacilityToggleItem(
-                category = AccessibilityCategory.LIFTS,
-                isChecked = hasLifts,
-                onCheckedChange = { hasLifts = it }
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Toggle 3: Washrooms
-            FacilityToggleItem(
-                category = AccessibilityCategory.ACCESSIBLE_WASHROOMS,
-                isChecked = hasWashrooms,
-                onCheckedChange = { hasWashrooms = it }
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Toggle 4: Seating
-            FacilityToggleItem(
-                category = AccessibilityCategory.SEATING,
-                isChecked = hasSeating,
-                onCheckedChange = { hasSeating = it }
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Toggle 5: Wayfinding
-            FacilityToggleItem(
-                category = AccessibilityCategory.WAYFINDING,
-                isChecked = hasWayfinding,
-                onCheckedChange = { hasWayfinding = it }
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Extra toggles
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.padding(AppSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+                ) {
                     Text(
-                        text = "Specialized Amenities:",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
+                        text = "Additional Accommodations",
+                        style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Automatic Push/Sensor Doors", fontSize = 13.sp)
-                        Switch(
-                            checked = hasAutoDoors,
-                            onCheckedChange = { hasAutoDoors = it }
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Adult Changing Table / Hoist", fontSize = 13.sp)
-                        Switch(
-                            checked = hasAdultChangingTable,
-                            onCheckedChange = { hasAdultChangingTable = it }
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Hearing Loop Induction System", fontSize = 13.sp)
-                        Switch(
-                            checked = hasHearingLoop,
-                            onCheckedChange = { hasHearingLoop = it }
-                        )
-                    }
+                    SpecializedToggleRow("Automatic push or sensor doors", hasAutoDoors) { hasAutoDoors = it }
+                    SpecializedToggleRow("Adult changing bench / hoist", hasAdultChangingTable) { hasAdultChangingTable = it }
+                    SpecializedToggleRow("Hearing loop induction system", hasHearingLoop) { hasHearingLoop = it }
                 }
             }
 
             if (errorMessage != null) {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(AppSpacing.sm))
                 Text(
                     text = errorMessage!!,
                     color = MaterialTheme.colorScheme.error,
@@ -309,15 +274,17 @@ fun AddPlaceSheet(
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.lg))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.md)
             ) {
                 OutlinedButton(
                     onClick = onDismiss,
-                    modifier = Modifier.weight(1f).height(48.dp)
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = AppSpacing.minTouchTarget)
                 ) {
                     Text("Cancel")
                 }
@@ -325,7 +292,7 @@ fun AddPlaceSheet(
                 Button(
                     onClick = {
                         if (name.trim().isBlank() || address.trim().isBlank()) {
-                            errorMessage = "Venue name and address are required."
+                            errorMessage = "Venue name and street address are required."
                             return@Button
                         }
 
@@ -340,30 +307,61 @@ fun AddPlaceSheet(
                         if (hasStepFree) amenities.add("Verified step-free level entry")
                         if (hasLifts) amenities.add("Elevator with accessible reach buttons")
                         if (hasWashrooms) amenities.add("Accessible restroom with safety grab rails")
-                        if (hasSeating) amenities.add("Frequent resting seats & priority bays")
-                        if (hasWayfinding) amenities.add("High-contrast signs & tactile floor strips")
-                        if (hasAutoDoors) amenities.add("Automated motion sensor sliding doors")
-                        if (hasAdultChangingTable) amenities.add("Changing Places certified adult bench")
-                        if (hasHearingLoop) amenities.add("Hearing loop induction headset loop")
+                        if (hasSeating) amenities.add("Frequent resting seats and priority bays")
+                        if (hasWayfinding) amenities.add("High-contrast signs and tactile floor strips")
+                        if (hasAutoDoors) amenities.add("Automated motion-sensor sliding doors")
+                        if (hasAdultChangingTable) amenities.add("Adult changing bench / hoist available")
+                        if (hasHearingLoop) amenities.add("Hearing loop induction system")
 
                         onAddPlace(
                             name,
                             category,
                             address,
                             neighborhood,
-                            description.ifBlank { "Verified community public facility." },
+                            description.ifBlank { "Community-contributed public venue." },
                             tags,
                             amenities,
                             hours
                         )
                     },
-                    modifier = Modifier.weight(1.5f).height(48.dp).testTag("confirm_add_place_button"),
+                    enabled = !isSubmitting,
+                    modifier = Modifier
+                        .weight(1.5f)
+                        .heightIn(min = AppSpacing.minTouchTarget)
+                        .testTag("confirm_add_place_button"),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
-                    Text("Add Venue", fontWeight = FontWeight.Bold)
+                    Text(if (isSubmitting) "Saving..." else "Add Venue")
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SpecializedToggleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = AppSpacing.minTouchTarget),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = AppSpacing.sm)
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange
+        )
     }
 }
 
@@ -374,7 +372,7 @@ private fun FacilityToggleItem(
     onCheckedChange: (Boolean) -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = MaterialTheme.shapes.small,
         color = if (isChecked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
         else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
         modifier = Modifier.fillMaxWidth()
@@ -382,34 +380,34 @@ private fun FacilityToggleItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = AppSpacing.md, vertical = AppSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = AppSpacing.sm)
             ) {
                 Icon(
                     imageVector = category.icon,
                     contentDescription = null,
                     tint = if (isChecked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(22.dp)
                 )
                 Column {
                     Text(
                         text = category.title,
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = category.description,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.sp,
-                        maxLines = 1
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

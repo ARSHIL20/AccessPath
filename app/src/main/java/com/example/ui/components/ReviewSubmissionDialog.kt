@@ -12,9 +12,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -27,7 +27,6 @@ import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,19 +48,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.model.AccessibilityCategory
 import com.example.model.Place
-import java.util.Locale
+import com.example.ui.theme.AppSpacing
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReviewSubmissionSheet(
     place: Place,
+    isSubmitting: Boolean = false,
     onDismiss: () -> Unit,
     onSubmitReview: (
         authorName: String,
@@ -92,8 +89,6 @@ fun ReviewSubmissionSheet(
     var commentText by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val calculatedOverall = (stepFreeRating + liftsRating + washroomsRating + seatingRating + wayfindingRating) / 5.0f
-
     val roles = listOf(
         "Wheelchair User",
         "Power Chair Traveler",
@@ -114,11 +109,10 @@ fun ReviewSubmissionSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = AppSpacing.lg)
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 32.dp)
+                .padding(bottom = AppSpacing.xl)
         ) {
-            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -128,19 +122,19 @@ fun ReviewSubmissionSheet(
                     Text(
                         text = "Rate & Review Venue",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = place.name,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.testTag("close_review_sheet_button")
+                    modifier = Modifier
+                        .size(AppSpacing.minTouchTarget)
+                        .testTag("close_review_sheet_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
@@ -149,18 +143,19 @@ fun ReviewSubmissionSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.md))
 
-            // Quick Star Rating Card (Requirement 6: Rate a venue: stars + short text)
             Surface(
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().testTag("quick_star_rating_card")
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("quick_star_rating_card")
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(AppSpacing.lg),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
                 ) {
                     Text(
                         text = "Overall Accessibility Rating",
@@ -169,9 +164,8 @@ fun ReviewSubmissionSheet(
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
 
-                    // 5 Big interactive stars
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         for (star in 1..5) {
@@ -181,21 +175,20 @@ fun ReviewSubmissionSheet(
                                 contentDescription = "$star stars",
                                 tint = if (isSelected) Color(0xFFEAB308) else MaterialTheme.colorScheme.outline,
                                 modifier = Modifier
-                                    .size(42.dp)
+                                    .size(AppSpacing.minTouchTarget)
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = ripple(bounded = true, radius = 24.dp)
                                     ) {
                                         overallQuickRating = star
-                                        // Set all category ratings to match quick rating baseline
                                         stepFreeRating = star
                                         liftsRating = star
                                         washroomsRating = star
                                         seatingRating = star
                                         wayfindingRating = star
                                     }
-                                    .padding(2.dp)
+                                    .padding(6.dp)
                                     .testTag("quick_star_$star")
                             )
                         }
@@ -203,11 +196,11 @@ fun ReviewSubmissionSheet(
 
                     Text(
                         text = when (overallQuickRating) {
-                            5 -> "5 ★ • Exceptional / Fully Barrier-Free"
-                            4 -> "4 ★ • Highly Accessible / Minor Assistance"
-                            3 -> "3 ★ • Moderate Access / Some Steps or Obstacles"
-                            2 -> "2 ★ • Challenging / Noticeable Barriers"
-                            else -> "1 ★ • Inaccessible / Severe Obstacles"
+                            5 -> "5 Stars • Barrier-Free"
+                            4 -> "4 Stars • Highly Accessible"
+                            3 -> "3 Stars • Moderate Access"
+                            2 -> "2 Stars • Noticeable Barriers"
+                            else -> "1 Star • Severe Obstacles"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Bold,
@@ -216,13 +209,12 @@ fun ReviewSubmissionSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.md))
 
-            // Author Name
             OutlinedTextField(
                 value = authorName,
                 onValueChange = { authorName = it },
-                label = { Text("Your Name or Moniker") },
+                label = { Text("Your Name or Display Initials") },
                 placeholder = { Text("e.g. Alex Rivera") },
                 singleLine = true,
                 modifier = Modifier
@@ -230,56 +222,54 @@ fun ReviewSubmissionSheet(
                     .testTag("author_name_input")
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.md))
 
-            // Author Role / Perspective
             Text(
-                text = "Your Accessibility Perspective:",
+                text = "Your Accessibility Perspective",
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.sm))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
             ) {
                 roles.forEach { role ->
                     val isSelected = role == selectedRole
-                    Box(
+                    Surface(
+                        shape = MaterialTheme.shapes.extraSmall,
+                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (isSelected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.surfaceVariant
-                            )
+                            .heightIn(min = AppSpacing.minTouchTarget)
                             .clickable { selectedRole = role }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
                             .testTag("role_chip_$role")
                     ) {
-                        Text(
-                            text = role,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = AppSpacing.md, vertical = AppSpacing.sm)
+                        ) {
+                            Text(
+                                text = role,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.lg))
 
-            // Short text review input (Requirement 6: Rate a venue: stars + short text)
             Text(
-                text = "Review Experience (Short Text):",
+                text = "Written Experience",
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.xs))
             OutlinedTextField(
                 value = commentText,
                 onValueChange = {
@@ -287,7 +277,7 @@ fun ReviewSubmissionSheet(
                     errorMessage = null
                 },
                 placeholder = {
-                    Text("e.g. Smooth wide entrance, very fast elevators, and clean accessible restrooms with emergency cords...")
+                    Text("Share entrance, lift, seating, or restroom details you observed...")
                 },
                 minLines = 2,
                 maxLines = 4,
@@ -296,26 +286,27 @@ fun ReviewSubmissionSheet(
                     .testTag("review_comment_input")
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.md))
 
-            // Toggle to customize individual category ratings
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = MaterialTheme.shapes.small,
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = AppSpacing.minTouchTarget)
                     .clickable { showCategoryFineTune = !showCategoryFineTune }
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = AppSpacing.md, vertical = AppSpacing.md),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = if (showCategoryFineTune) "Hide individual category stars" else "Customize individual category stars (Optional)",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = if (showCategoryFineTune) "Hide category star breakdown" else "Customize individual category stars (Optional)",
+                        style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f)
                     )
                     Icon(
                         imageVector = if (showCategoryFineTune) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -327,8 +318,8 @@ fun ReviewSubmissionSheet(
 
             AnimatedVisibility(visible = showCategoryFineTune) {
                 Column(
-                    modifier = Modifier.padding(top = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(top = AppSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
                 ) {
                     InteractiveCategoryRatingInput(
                         category = AccessibilityCategory.STEP_FREE,
@@ -359,7 +350,7 @@ fun ReviewSubmissionSheet(
             }
 
             if (errorMessage != null) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(AppSpacing.sm))
                 Text(
                     text = errorMessage!!,
                     color = MaterialTheme.colorScheme.error,
@@ -367,18 +358,17 @@ fun ReviewSubmissionSheet(
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.lg))
 
-            // Submit Buttons
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.md)
             ) {
                 OutlinedButton(
                     onClick = onDismiss,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = AppSpacing.minTouchTarget)
                 ) {
                     Text("Cancel")
                 }
@@ -386,7 +376,7 @@ fun ReviewSubmissionSheet(
                 Button(
                     onClick = {
                         if (commentText.trim().length < 4) {
-                            errorMessage = "Please enter a short review sentence."
+                            errorMessage = "Please enter a brief written observation."
                             return@Button
                         }
                         onSubmitReview(
@@ -400,18 +390,14 @@ fun ReviewSubmissionSheet(
                             commentText
                         )
                     },
+                    enabled = !isSubmitting,
                     modifier = Modifier
                         .weight(1.5f)
-                        .height(48.dp)
+                        .heightIn(min = AppSpacing.minTouchTarget)
                         .testTag("submit_review_button"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary
-                    )
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
-                    Text(
-                        text = "Submit Rating",
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text(if (isSubmitting) "Submitting..." else "Submit Rating")
                 }
             }
         }

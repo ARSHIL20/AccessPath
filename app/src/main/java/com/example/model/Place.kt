@@ -5,7 +5,7 @@ import com.example.R
 data class Place(
     val id: String,
     val name: String,
-    val category: String, // e.g. "Transit Hub", "Museum", "Public Library", "City Park", "Healthcare", "Civic Center"
+    val category: String,
     val address: String,
     val neighborhood: String,
     val description: String,
@@ -15,10 +15,15 @@ data class Place(
     val imageDrawableRes: Int = 0,
     val galleryImages: List<Int> = emptyList(),
     val isBookmarked: Boolean = false,
-    val mapX: Float = 0.5f, // Normalized 0.0f..1.0f on stylized interactive city canvas
+    val mapX: Float = 0.5f,
     val mapY: Float = 0.5f,
     val lat: Double = 37.7749,
-    val lng: Double = -122.4194
+    val lng: Double = -122.4194,
+    val sensoryDetails: SensoryProfileDetails? = null,
+    val journeyStages: List<JourneyStageInfo> = emptyList(),
+    val supportedRequirements: Map<RequirementKey, FeatureAvailability> = emptyMap(),
+    val isSampleData: Boolean = true,
+    val cityId: String = "san_francisco"
 )
 
 enum class AccessibilityProfile(
@@ -28,11 +33,12 @@ enum class AccessibilityProfile(
     val description: String
 ) {
     GENERAL("general", "General View", "General", "Standard overall accessibility score"),
-    WHEELCHAIR("wheelchair", "Wheelchair User", "Wheelchair", "Weighted on step-free ramps & elevators"),
-    WALKER_CANE("walker_cane", "Senior / Walker / Cane", "Walker/Cane", "Weighted on rest seating & low steps"),
-    LOW_VISION("low_vision", "Low Vision / Blind", "Vision", "Weighted on tactile paving & audio guidance"),
-    SENSORY("sensory", "Sensory / Neurodivergent", "Sensory", "Weighted on quiet spaces & wayfinding"),
-    STROLLER("stroller", "Parent with Stroller", "Stroller", "Weighted on wide doors & elevators")
+    WHEELCHAIR("wheelchair", "Wheelchair User", "Wheelchair", "Weighted on step-free ramps, 90cm doors, lifts & roll-in washrooms"),
+    WALKER_CANE("walker_cane", "Senior / Walker / Cane", "Walker/Cane", "Weighted on rest seating & low-incline walkways"),
+    LOW_VISION("low_vision", "Low Vision / Blind", "Vision", "Weighted on tactile paving, Braille & audio cues"),
+    DEAF_HARD_OF_HEARING("deaf_hoh", "Deaf / Hard of Hearing", "Deaf/HoH", "Weighted on hearing loops, captions & visual signage"),
+    SENSORY("sensory", "Sensory / Neurodivergent", "Sensory", "Weighted on quiet spaces, lighting & predictable layouts"),
+    STROLLER("stroller", "Parent with Stroller", "Stroller", "Weighted on wide aisles, lifts & family changing spaces")
 }
 
 data class PlaceWithStats(
@@ -45,8 +51,15 @@ data class PlaceWithStats(
     val seatingScore: Float,
     val wayfindingScore: Float,
     val reviewCount: Int,
-    val aiSummary: AiSummary? = null
+    val aiSummary: AiSummary? = null,
+    val barrierReports: List<BarrierReport> = emptyList(),
+    val canIVisit: CanIVisitAssessment? = null,
+    val confidenceLevel: ConfidenceLevel = ConfidenceLevel.MODERATE,
+    val visitPlan: SavedVisitPlan? = null
 ) {
+    val activeBarriers: List<BarrierReport>
+        get() = barrierReports.filter { it.isCurrentlyOpen && !it.isExpiredAt(System.currentTimeMillis()) }
+
     val scoreBadgeLabel: String
         get() = when {
             overallScore >= 4.6f -> "Exceptional Access"
@@ -80,12 +93,19 @@ data class PlaceWithStats(
             AccessibilityProfile.WHEELCHAIR -> (stepFreeScore * 0.45f + liftsScore * 0.35f + washroomsScore * 0.20f)
             AccessibilityProfile.WALKER_CANE -> (seatingScore * 0.40f + stepFreeScore * 0.35f + liftsScore * 0.25f)
             AccessibilityProfile.LOW_VISION -> (wayfindingScore * 0.50f + stepFreeScore * 0.30f + seatingScore * 0.20f)
+            AccessibilityProfile.DEAF_HARD_OF_HEARING -> {
+                val loopBonus = if (place.supportedRequirements[RequirementKey.HEARING_LOOP] == FeatureAvailability.AVAILABLE) 0.25f else 0f
+                (wayfindingScore * 0.65f + seatingScore * 0.20f + stepFreeScore * 0.15f + loopBonus).coerceAtMost(5.0f)
+            }
             AccessibilityProfile.SENSORY -> (seatingScore * 0.40f + wayfindingScore * 0.40f + washroomsScore * 0.20f)
-            AccessibilityProfile.STROLLER -> (stepFreeScore * 0.45f + liftsScore * 0.35f + washroomsScore * 0.20f)
+            AccessibilityProfile.STROLLER -> (stepFreeScore * 0.40f + liftsScore * 0.35f + washroomsScore * 0.25f)
         }
     }
 
     fun personalizedScoreLevel(profile: AccessibilityProfile): ScoreLevel {
+        if (canIVisit?.status == SuitabilityStatus.DOES_NOT_MEET_ESSENTIALS) {
+            return ScoreLevel.CHALLENGING
+        }
         val score = personalizedScore(profile)
         return when {
             score >= 4.5f -> ScoreLevel.EXCELLENT
@@ -96,6 +116,9 @@ data class PlaceWithStats(
     }
 
     fun personalizedBadgeLabel(profile: AccessibilityProfile): String {
+        if (canIVisit?.status == SuitabilityStatus.DOES_NOT_MEET_ESSENTIALS) {
+            return "Essential Barrier"
+        }
         val score = personalizedScore(profile)
         return when {
             score >= 4.6f -> "Exceptional Fit"
@@ -105,44 +128,59 @@ data class PlaceWithStats(
         }
     }
 
+    fun personalizedInsight(profile: AccessibilityProfile): String {
+        canIVisit?.let { assessment ->
+            if (assessment.status == SuitabilityStatus.DOES_NOT_MEET_ESSENTIALS) {
+                return assessment.headline
+            }
+        }
+        return personalizedReasonLine(profile)
+    }
+
     fun personalizedReasonLine(profile: AccessibilityProfile): String {
         return when (profile) {
             AccessibilityProfile.GENERAL -> {
-                if (overallScore >= 4.5f) "Consistently praised for full physical and sensory accessibility standards."
-                else if (overallScore >= 3.8f) "Dependable step-free transit across primary zones with minor caveats."
-                else "Community reviews note partial barriers or older historic infrastructure."
+                if (overallScore >= 4.5f) "Step-free paths, accessible restrooms, and clear wayfinding noted."
+                else if (overallScore >= 3.8f) "Dependable step-free access in primary zones with minor caveats."
+                else "Sample reviews note partial barriers or historic layout limits."
             }
             AccessibilityProfile.WHEELCHAIR -> {
                 if (stepFreeScore >= 4.5f && liftsScore >= 4.0f)
-                    "Level barrier-free entrances, spacious lifts & compliant 110cm door clearances."
+                    "Level barrier-free entrances, spacious lifts, and wide clearances."
                 else if (stepFreeScore < 3.8f)
-                    "Specific entrance steps reported; use alternate ramp gate to avoid thresholds."
+                    "Step or threshold barriers noted; verify alternate ramp entrance."
                 else
-                    "Ramps and lifts available; elevator call times can vary during peak hours."
+                    "Ramps and lifts available; lift wait times vary during peak hours."
             }
             AccessibilityProfile.WALKER_CANE -> {
                 if (seatingScore >= 4.2f)
-                    "Abundant ergonomic resting benches every 50 meters and low-incline walkways."
+                    "Rest benches at regular intervals and gentle-grade walkways."
                 else
-                    "Long continuous corridors between seating; plan short pause intervals."
+                    "Longer corridors between rest seats; plan brief pause stops."
             }
             AccessibilityProfile.LOW_VISION -> {
                 if (wayfindingScore >= 4.2f)
-                    "Continuous tactile ground guidance strips, audible announcements & Braille plaques."
+                    "Tactile ground guidance strips, audible cues, and Braille signage."
                 else
-                    "Signage lighting is moderate; front desk offers assistance for first-time orientation."
+                    "Moderate signage contrast; reception offers orientation assistance."
+            }
+            AccessibilityProfile.DEAF_HARD_OF_HEARING -> {
+                val hasLoop = place.supportedRequirements[RequirementKey.HEARING_LOOP] == FeatureAvailability.AVAILABLE
+                if (hasLoop) "Hearing loop or caption receiver available alongside visual signage."
+                else "Visual signage available; check reception for written guidance."
             }
             AccessibilityProfile.SENSORY -> {
-                if (wayfindingScore >= 4.0f && seatingScore >= 4.0f)
-                    "Clear logical spatial layout with dedicated low-sensory rest zones."
-                else
-                    "Acoustics can be reverberant during peak visiting periods."
+                val quiet = place.sensoryDetails?.quietSpaceAvailable == true
+                if (quiet) "Quiet low-sensory rest zone available (${place.sensoryDetails?.noiseLevel ?: "Calm"})."
+                else "Acoustics can be lively during peak hours (${place.sensoryDetails?.crowdingLevel ?: "Moderate"})."
             }
             AccessibilityProfile.STROLLER -> {
-                if (stepFreeScore >= 4.2f && liftsScore >= 4.0f)
-                    "Wide double automatic doors, spacious family restrooms & level elevators."
+                if (place.supportedRequirements[RequirementKey.FAMILY_CHANGING_SPACE] == FeatureAvailability.AVAILABLE)
+                    "Wide aisles, elevator access, and family changing facilities."
+                else if (stepFreeScore >= 4.2f)
+                    "Wide automatic doors and level pathways for double strollers."
                 else
-                    "Some narrow turnstiles; staff gate is accessible for wide twin strollers."
+                    "Compact entry gates; ask staff for wide side-gate access."
             }
         }
     }

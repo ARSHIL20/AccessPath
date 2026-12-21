@@ -1,38 +1,284 @@
 package com.example.data
 
+import com.example.R
+import com.example.data.local.AccessPathDao
+import com.example.data.local.BookmarkedPlaceEntity
+import com.example.data.local.HelpfulReviewMarkEntity
+import com.example.data.local.RoomMappers.toDomain
+import com.example.data.local.RoomMappers.toEntity
+import com.example.data.local.RoomMappers.toUserEntity
 import com.example.model.AccessibilityCategory
 import com.example.model.AiSummary
+import com.example.model.BarrierReport
+import com.example.model.BarrierReportStatus
+import com.example.model.BarrierSeverity
+import com.example.model.CanIVisitEngine
+import com.example.model.DefaultPassports
+import com.example.model.FeatureAvailability
+import com.example.model.JourneyStageInfo
+import com.example.model.JourneyStageType
+import com.example.model.PassportProfile
 import com.example.model.Place
 import com.example.model.PlaceWithStats
+import com.example.model.RequirementKey
 import com.example.model.Review
+import com.example.model.SavedVisitPlan
+import com.example.model.SensoryProfileDetails
+import com.example.model.VisitChecklistItem
+import com.example.data.remote.FirestoreSyncRepository
+import com.example.model.SupportedCities
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 class AccessPathRepository(
-    private val geminiService: GeminiAiService = GeminiAiService()
+    private val geminiService: GeminiAiService = GeminiAiService(),
+    private val dao: AccessPathDao? = null,
+    private val firestoreSync: FirestoreSyncRepository? = null
 ) {
-    private val placesState = MutableStateFlow<List<Place>>(SamplePlacesData.initialPlaces)
-    private val reviewsState = MutableStateFlow<List<Review>>(SamplePlacesData.initialReviews)
-    private val aiSummariesState = MutableStateFlow<Map<String, AiSummary>>(emptyMap())
+    private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    val allPlacesWithStats: Flow<List<PlaceWithStats>> =
-        placesState.map { places ->
-            val reviews = reviewsState.value
-            val summaries = aiSummariesState.value
-            places.map { place ->
-                computeStats(place, reviews.filter { it.placeId == place.id }, summaries[place.id])
+    private val allSamplePlaces: List<Place> =
+        SamplePlacesData.initialPlaces + SamplePlacesData.prayagrajSamplePlaces
+    private val allSampleReviews: List<Review> =
+        SamplePlacesData.initialReviews + SamplePlacesData.prayagrajReviews
+    private val allSampleBarriers: List<BarrierReport> =
+        SamplePlacesData.initialBarrierReports + SamplePlacesData.prayagrajBarrierReports
+
+    private val placesState = MutableStateFlow(allSamplePlaces)
+    private val reviewsState = MutableStateFlow(allSampleReviews)
+    private val barrierReportsState = MutableStateFlow(allSampleBarriers)
+    private val visitPlansState = MutableStateFlow<Map<String, SavedVisitPlan>>(emptyMap())
+    private val aiSummariesState = MutableStateFlow<Map<String, AiSummary>>(emptyMap())
+    private val entranceStepOverrides = MutableStateFlow<Map<String, FeatureAvailability>>(emptyMap())
+
+    @Volatile
+    private var activeUid: String? = null
+    private var cloudSyncJob: Job? = null
+
+    init {
+        if (dao != null) {
+            repoScope.launch {
+                val existingIds = mutableSetOf<String>()
+                // Seed any missing sample barrier reports into local Room cache
+                if (dao.getBarrierReportCount() == 0) {
+                    allSampleBarriers.forEach { report ->
+                        dao.upsertBarrierReport(report.toEntity())
+                    }
+                } else {
+                    SamplePlacesData.prayagrajBarrierReports.forEach { report ->
+                        if (existingIds.add(report.id)) {
+                            dao.upsertBarrierReport(report.toEntity())
+                        }
+                    }
+                }
+            }
+
+            repoScope.launch {
+                combine(
+                    dao.observeBookmarks(),
+                    dao.observeUserPlaces(),
+                    entranceStepOverrides
+                ) { bookmarks, userPlaces, overrides ->
+                    val bookmarkIds = bookmarks.map { it.placeId }.toSet()
+                    val customPlaces = userPlaces.map { it.toDomain() }
+                    (customPlaces + allSamplePlaces).map { place ->
+                        val stepOverride = overrides[place.id]
+                        val updatedReqs = if (stepOverride != null) {
+                            place.supportedRequirements + (RequirementKey.STEP_FREE_ENTRY to stepOverride)
+                        } else {
+                            place.supportedRequirements
+                        }
+                        val updatedStages = if (stepOverride != null) {
+                            place.journeyStages.map { st ->
+                                if (st.stage == JourneyStageType.ENTRANCE) {
+                                    st.copy(
+                                        availability = stepOverride,
+                                        lastUpdatedLabel = "Confirmed today"
+                                    )
+                                } else st
+                            }
+                        } else {
+                            place.journeyStages
+                        }
+                        place.copy(
+                            isBookmarked = bookmarkIds.contains(place.id),
+                            supportedRequirements = updatedReqs,
+                            journeyStages = updatedStages
+                        )
+                    }
+                }.collect { mergedPlaces ->
+                    placesState.value = mergedPlaces
+                }
+            }
+
+            repoScope.launch {
+                combine(
+                    dao.observeUserReviews(),
+                    dao.observeHelpfulMarks()
+                ) { userReviews, helpfulMarks ->
+                    val marksById = helpfulMarks.associateBy { it.reviewId }
+                    val merged = userReviews.map { it.toDomain() } + allSampleReviews
+                    merged.map { rev ->
+                        val mark = marksById[rev.id]
+                        if (mark != null) {
+                            rev.copy(
+                                helpfulCount = (rev.helpfulCount + mark.delta).coerceAtLeast(0),
+                                isHelpfulMarkedByMe = mark.markedByMe
+                            )
+                        } else {
+                            rev
+                        }
+                    }
+                }.collect { mergedReviews ->
+                    reviewsState.value = mergedReviews
+                }
+            }
+
+            repoScope.launch {
+                dao.observeBarrierReports().collect { entities ->
+                    val entityIds = entities.map { it.id }.toSet()
+                    val missingSamples = allSampleBarriers.filterNot { entityIds.contains(it.id) }
+                    barrierReportsState.value = entities.map { it.toDomain() } + missingSamples
+                }
+            }
+
+            repoScope.launch {
+                dao.observeSavedVisitPlans().collect { entities ->
+                    visitPlansState.value = entities.associate { it.placeId to it.toDomain() }
+                }
+            }
+
+            repoScope.launch {
+                dao.observeAiSummaries().collect { entities ->
+                    aiSummariesState.value = entities.associate { it.placeId to it.toDomain() }
+                }
             }
         }
+    }
+
+    fun bindAuthenticatedUser(uid: String?) {
+        if (activeUid == uid && cloudSyncJob?.isActive == true) return
+        activeUid = uid
+        cloudSyncJob?.cancel()
+        if (uid == null || firestoreSync == null) return
+
+        cloudSyncJob = repoScope.launch {
+            launch {
+                firestoreSync.observeBookmarks(uid).collect { remoteIds ->
+                    val d = dao
+                    if (d != null) {
+                        remoteIds.forEach { placeId ->
+                            d.insertBookmark(BookmarkedPlaceEntity(placeId))
+                        }
+                    } else {
+                        placesState.value = placesState.value.map { place ->
+                            if (remoteIds.contains(place.id)) place.copy(isBookmarked = true) else place
+                        }
+                    }
+                }
+            }
+            launch {
+                firestoreSync.observeVisitPlans(uid).collect { plans ->
+                    plans.forEach { plan ->
+                        visitPlansState.value = visitPlansState.value + (plan.placeId to plan)
+                        dao?.upsertVisitPlan(plan.toEntity())
+                    }
+                }
+            }
+            launch {
+                firestoreSync.observeCommunityVenues().collect { remoteVenues ->
+                    if (remoteVenues.isNotEmpty()) {
+                        remoteVenues.forEach { place ->
+                            dao?.insertUserPlace(place.toUserEntity())
+                        }
+                        val existingIds = placesState.value.map { it.id }.toSet()
+                        val additions = remoteVenues.filterNot { existingIds.contains(it.id) }
+                        if (additions.isNotEmpty()) {
+                            placesState.value = additions + placesState.value
+                        }
+                    }
+                }
+            }
+            launch {
+                firestoreSync.observeCommunityReviews().collect { remoteReviews ->
+                    if (remoteReviews.isNotEmpty()) {
+                        remoteReviews.forEach { rev ->
+                            dao?.insertUserReview(rev.toEntity())
+                        }
+                        val existingIds = reviewsState.value.map { it.id }.toSet()
+                        val additions = remoteReviews.filterNot { existingIds.contains(it.id) }
+                        if (additions.isNotEmpty()) {
+                            reviewsState.value = additions + reviewsState.value
+                        }
+                    }
+                }
+            }
+            launch {
+                firestoreSync.observeBarrierReports().collect { remoteBarriers ->
+                    if (remoteBarriers.isNotEmpty()) {
+                        remoteBarriers.forEach { report ->
+                            dao?.upsertBarrierReport(report.toEntity())
+                        }
+                        val existingIds = barrierReportsState.value.map { it.id }.toSet()
+                        val additions = remoteBarriers.filterNot { existingIds.contains(it.id) }
+                        if (additions.isNotEmpty()) {
+                            barrierReportsState.value = additions + barrierReportsState.value
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun observeAllPlacesWithStats(
+        passportProfileFlow: Flow<PassportProfile> = flowOf(DefaultPassports.initialPassport.activeProfile)
+    ): Flow<List<PlaceWithStats>> {
+        return combine(
+            placesState,
+            reviewsState,
+            barrierReportsState,
+            visitPlansState,
+            aiSummariesState,
+            passportProfileFlow
+        ) { values ->
+            @Suppress("UNCHECKED_CAST")
+            val places = values[0] as List<Place>
+            @Suppress("UNCHECKED_CAST")
+            val reviews = values[1] as List<Review>
+            @Suppress("UNCHECKED_CAST")
+            val barriers = values[2] as List<BarrierReport>
+            @Suppress("UNCHECKED_CAST")
+            val plans = values[3] as Map<String, SavedVisitPlan>
+            @Suppress("UNCHECKED_CAST")
+            val summaries = values[4] as Map<String, AiSummary>
+            val passportProfile = values[5] as PassportProfile
+
+            places.map { place ->
+                computeStats(
+                    place = place,
+                    reviews = reviews.filter { it.placeId == place.id },
+                    barriers = barriers.filter { it.placeId == place.id },
+                    visitPlan = plans[place.id],
+                    aiSummary = summaries[place.id],
+                    passportProfile = passportProfile
+                )
+            }
+        }
+    }
+
+    val allPlacesWithStats: Flow<List<PlaceWithStats>> = observeAllPlacesWithStats()
 
     fun getPlaceDetails(placeId: String): Flow<PlaceWithStats?> {
-        return allPlacesWithStats.map { list ->
-            list.find { it.place.id == placeId }
-        }
+        return allPlacesWithStats.map { list -> list.find { it.place.id == placeId } }
     }
 
     suspend fun addReview(
@@ -49,7 +295,7 @@ class AccessPathRepository(
         val newReview = Review(
             id = "rev_" + UUID.randomUUID().toString().take(8),
             placeId = placeId,
-            authorName = authorName.ifBlank { "Accessibility Contributor" },
+            authorName = authorName.ifBlank { "Community Contributor" },
             authorRole = authorRole.ifBlank { "Community Visitor" },
             timestamp = "Just now",
             stepFreeRating = stepFreeRating.coerceIn(1, 5),
@@ -63,35 +309,107 @@ class AccessPathRepository(
         )
 
         reviewsState.value = listOf(newReview) + reviewsState.value
+        invalidateAiSummary(placeId)
 
-        // Invalidate or update AI summary for this place so it accounts for the new review
-        val currentSummaries = aiSummariesState.value.toMutableMap()
-        currentSummaries.remove(placeId)
-        aiSummariesState.value = currentSummaries
-
+        dao?.insertUserReview(newReview.toEntity())
+        val uid = activeUid
+        if (uid != null && firestoreSync != null) {
+            repoScope.launch {
+                firestoreSync.publishReview(uid, newReview)
+            }
+        }
         return newReview
     }
 
+    fun submitQuickStepCheck(placeId: String, hasStepsAtEntrance: Boolean?) {
+        val availability = when (hasStepsAtEntrance) {
+            false -> FeatureAvailability.AVAILABLE
+            true -> FeatureAvailability.UNAVAILABLE
+            null -> FeatureAvailability.UNKNOWN
+        }
+        entranceStepOverrides.value = entranceStepOverrides.value + (placeId to availability)
+        placesState.value = placesState.value.map { place ->
+            if (place.id == placeId) {
+                val nextReqs = place.supportedRequirements + (RequirementKey.STEP_FREE_ENTRY to availability)
+                val nextStages = if (place.journeyStages.any { it.stage == JourneyStageType.ENTRANCE }) {
+                    place.journeyStages.map { stage ->
+                        if (stage.stage == JourneyStageType.ENTRANCE) {
+                            stage.copy(
+                                availability = availability,
+                                evidence = when (hasStepsAtEntrance) {
+                                    false -> "Community quick check: No entrance steps reported"
+                                    true -> "Community quick check: Steps reported at entrance"
+                                    null -> "Quick check submitted as Not sure"
+                                },
+                                lastUpdatedLabel = "Confirmed today"
+                            )
+                        } else stage
+                    }
+                } else {
+                    place.journeyStages
+                }
+                place.copy(supportedRequirements = nextReqs, journeyStages = nextStages)
+            } else {
+                place
+            }
+        }
+        invalidateAiSummary(placeId)
+    }
+
     fun toggleHelpfulReview(reviewId: String) {
+        var newMarked = false
+        var delta = 0
         reviewsState.value = reviewsState.value.map { review ->
             if (review.id == reviewId) {
                 val wasMarked = review.isHelpfulMarkedByMe
+                newMarked = !wasMarked
+                delta = if (newMarked) 1 else -1
                 review.copy(
-                    helpfulCount = if (wasMarked) (review.helpfulCount - 1).coerceAtLeast(0) else review.helpfulCount + 1,
-                    isHelpfulMarkedByMe = !wasMarked
+                    helpfulCount = (review.helpfulCount + delta).coerceAtLeast(0),
+                    isHelpfulMarkedByMe = newMarked
                 )
             } else {
                 review
             }
         }
+
+        dao?.let { d ->
+            repoScope.launch {
+                d.upsertHelpfulMark(
+                    HelpfulReviewMarkEntity(
+                        reviewId = reviewId,
+                        delta = if (newMarked) 1 else 0,
+                        markedByMe = newMarked
+                    )
+                )
+            }
+        }
     }
 
     fun toggleBookmark(placeId: String) {
+        var nowBookmarked = false
         placesState.value = placesState.value.map { place ->
             if (place.id == placeId) {
-                place.copy(isBookmarked = !place.isBookmarked)
+                nowBookmarked = !place.isBookmarked
+                place.copy(isBookmarked = nowBookmarked)
             } else {
                 place
+            }
+        }
+
+        dao?.let { d ->
+            repoScope.launch {
+                if (nowBookmarked) {
+                    d.insertBookmark(BookmarkedPlaceEntity(placeId))
+                } else {
+                    d.deleteBookmark(placeId)
+                }
+            }
+        }
+        val uid = activeUid
+        if (uid != null && firestoreSync != null) {
+            repoScope.launch {
+                firestoreSync.setBookmark(uid, placeId, nowBookmarked)
             }
         }
     }
@@ -104,67 +422,412 @@ class AccessPathRepository(
         description: String,
         tags: Set<AccessibilityCategory>,
         amenities: List<String>,
-        hours: String
+        hours: String,
+        cityId: String = SupportedCities.SAN_FRANCISCO.id,
+        lat: Double? = null,
+        lng: Double? = null
     ): Place {
+        val city = SupportedCities.byId(cityId)
+        val resolvedLat = lat ?: city.centerLat
+        val resolvedLng = lng ?: city.centerLng
+        val imgRes = when {
+            category.contains("Transit", ignoreCase = true) || category.contains("Station", ignoreCase = true) -> R.drawable.img_transit_hub_1791713415968
+            category.contains("Hospital", ignoreCase = true) || category.contains("Health", ignoreCase = true) -> R.drawable.img_hospital_pavilion_1791716977552
+            category.contains("Museum", ignoreCase = true) || category.contains("Art", ignoreCase = true) -> R.drawable.img_art_museum_1791713436963
+            category.contains("Park", ignoreCase = true) || category.contains("Garden", ignoreCase = true) -> R.drawable.img_waterfront_park_1791713462668
+            else -> R.drawable.img_public_library_1791713499087
+        }
+
+        val reqMap = buildMap<RequirementKey, FeatureAvailability> {
+            put(
+                RequirementKey.STEP_FREE_ENTRY,
+                if (tags.contains(AccessibilityCategory.STEP_FREE)) FeatureAvailability.AVAILABLE else FeatureAvailability.UNKNOWN
+            )
+            put(
+                RequirementKey.WIDE_DOORWAYS_90CM,
+                if (tags.contains(AccessibilityCategory.STEP_FREE)) FeatureAvailability.AVAILABLE else FeatureAvailability.UNKNOWN
+            )
+            put(
+                RequirementKey.ACCESSIBLE_LIFT,
+                if (tags.contains(AccessibilityCategory.LIFTS)) FeatureAvailability.AVAILABLE else FeatureAvailability.UNKNOWN
+            )
+            put(
+                RequirementKey.ROLL_IN_WASHROOM,
+                if (tags.contains(AccessibilityCategory.ACCESSIBLE_WASHROOMS)) FeatureAvailability.AVAILABLE else FeatureAvailability.UNKNOWN
+            )
+            put(
+                RequirementKey.REST_SEATING_INTERVALS,
+                if (tags.contains(AccessibilityCategory.SEATING)) FeatureAvailability.AVAILABLE else FeatureAvailability.UNKNOWN
+            )
+            put(
+                RequirementKey.TACTILE_PAVING_BRAILLE,
+                if (tags.contains(AccessibilityCategory.WAYFINDING)) FeatureAvailability.AVAILABLE else FeatureAvailability.UNKNOWN
+            )
+            if (amenities.any { it.contains("Hearing", ignoreCase = true) }) {
+                put(RequirementKey.HEARING_LOOP, FeatureAvailability.AVAILABLE)
+            }
+        }
+
+        val stages = listOf(
+            JourneyStageInfo(
+                stage = JourneyStageType.ENTRANCE,
+                availability = if (tags.contains(AccessibilityCategory.STEP_FREE)) FeatureAvailability.AVAILABLE else FeatureAvailability.UNKNOWN,
+                evidence = if (tags.contains(AccessibilityCategory.STEP_FREE)) "Step-free entry toggled on submission" else "Pending verification",
+                photoRes = imgRes,
+                lastUpdatedLabel = "Confirmed today",
+                isSampleData = false
+            ),
+            JourneyStageInfo(
+                stage = JourneyStageType.INTERNAL_MOVEMENT,
+                availability = if (tags.contains(AccessibilityCategory.LIFTS)) FeatureAvailability.AVAILABLE else FeatureAvailability.UNKNOWN,
+                evidence = if (tags.contains(AccessibilityCategory.LIFTS)) "Lift access toggled on submission" else "Pending verification",
+                photoRes = imgRes,
+                lastUpdatedLabel = "Confirmed today",
+                isSampleData = false
+            ),
+            JourneyStageInfo(
+                stage = JourneyStageType.WASHROOMS,
+                availability = if (tags.contains(AccessibilityCategory.ACCESSIBLE_WASHROOMS)) FeatureAvailability.AVAILABLE else FeatureAvailability.UNKNOWN,
+                evidence = if (tags.contains(AccessibilityCategory.ACCESSIBLE_WASHROOMS)) "Accessible washroom toggled on submission" else "Pending verification",
+                photoRes = imgRes,
+                lastUpdatedLabel = "Confirmed today",
+                isSampleData = false
+            )
+        )
+
         val newPlace = Place(
             id = "place_" + UUID.randomUUID().toString().take(8),
             name = name.trim(),
             category = category.trim().ifBlank { "Public Facility" },
             address = address.trim(),
-            neighborhood = neighborhood.trim().ifBlank { "City Central" },
+            neighborhood = neighborhood.trim().ifBlank { city.shortName },
             description = description.trim(),
             supportedTags = tags,
-            amenityDetails = amenities.ifEmpty { listOf("Accessible entrance verified") },
+            amenityDetails = amenities.ifEmpty { listOf("Entry accessibility details submitted by contributor") },
             openingHours = hours.trim().ifBlank { "Standard Public Hours" },
-            imageDrawableRes = when {
-                category.contains("Transit", ignoreCase = true) -> com.example.R.drawable.img_transit_hub_1791713415968
-                category.contains("Museum", ignoreCase = true) || category.contains("Art", ignoreCase = true) -> com.example.R.drawable.img_art_museum_1791713436963
-                category.contains("Park", ignoreCase = true) || category.contains("Garden", ignoreCase = true) -> com.example.R.drawable.img_waterfront_park_1791713462668
-                else -> com.example.R.drawable.img_public_library_1791713499087
-            }
+            imageDrawableRes = imgRes,
+            lat = resolvedLat,
+            lng = resolvedLng,
+            sensoryDetails = SensoryProfileDetails(
+                noiseLevel = "Not yet rated",
+                lightingCondition = "Standard",
+                crowdingLevel = "Not yet rated",
+                quietSpaceAvailable = null,
+                sensoryNotes = "Community-submitted venue; sensory details awaiting review."
+            ),
+            journeyStages = stages,
+            supportedRequirements = reqMap,
+            isSampleData = false,
+            cityId = city.id
         )
 
         placesState.value = listOf(newPlace) + placesState.value
+        dao?.let { d ->
+            repoScope.launch {
+                d.insertUserPlace(newPlace.toUserEntity())
+            }
+        }
+        val uid = activeUid
+        if (uid != null && firestoreSync != null) {
+            repoScope.launch {
+                firestoreSync.publishCommunityVenue(uid, newPlace)
+            }
+        }
         return newPlace
     }
 
-    suspend fun generateOrGetAiSummary(placeId: String): AiSummary {
-        val cached = aiSummariesState.value[placeId]
-        if (cached != null) return cached
+    fun reportBarrier(
+        placeId: String,
+        stage: JourneyStageType,
+        title: String,
+        description: String,
+        severity: BarrierSeverity,
+        durationHours: Int = 48
+    ): BarrierReport {
+        val now = System.currentTimeMillis()
+        val report = BarrierReport(
+            id = "barrier_${UUID.randomUUID().toString().take(8)}",
+            placeId = placeId,
+            stage = stage,
+            title = title.trim(),
+            description = description.trim().ifBlank { "Reported temporary obstacle at ${stage.title}." },
+            severity = severity,
+            status = BarrierReportStatus.ACTIVE,
+            reportedAtMillis = now,
+            expiresAtMillis = now + durationHours * 3_600_000L,
+            timestampLabel = "Reported just now • Active ${durationHours}h",
+            confirmationsCount = 1,
+            disputesCount = 0,
+            isSampleData = false
+        )
+        barrierReportsState.value = listOf(report) + barrierReportsState.value
+        invalidateAiSummary(placeId)
+        persistBarrier(report)
+        val uid = activeUid
+        if (uid != null && firestoreSync != null) {
+            repoScope.launch {
+                firestoreSync.publishBarrierReport(uid, report)
+            }
+        }
+        return report
+    }
 
+    fun confirmBarrier(barrierId: String) {
+        updateBarrier(barrierId) { report ->
+            report.copy(
+                confirmationsCount = report.confirmationsCount + 1,
+                status = if (report.disputesCount > 0) BarrierReportStatus.DISPUTED else BarrierReportStatus.CONFIRMED
+            )
+        }
+    }
+
+    fun resolveBarrier(barrierId: String) {
+        updateBarrier(barrierId) { report ->
+            report.copy(status = BarrierReportStatus.RESOLVED)
+        }
+        if (activeUid != null && firestoreSync != null) {
+            repoScope.launch {
+                firestoreSync.resolveBarrierReport(barrierId)
+            }
+        }
+    }
+
+    fun disputeBarrier(barrierId: String) {
+        updateBarrier(barrierId) { report ->
+            report.copy(
+                disputesCount = report.disputesCount + 1,
+                status = BarrierReportStatus.DISPUTED
+            )
+        }
+    }
+
+    fun moderateBarrier(barrierId: String) {
+        updateBarrier(barrierId) { report ->
+            report.copy(status = BarrierReportStatus.MODERATED_HIDDEN)
+        }
+    }
+
+    fun expireStaleBarriers(nowMillis: Long = System.currentTimeMillis()) {
+        val updated = barrierReportsState.value.map { report ->
+            if (report.isExpiredAt(nowMillis)) {
+                val expired = report.copy(status = BarrierReportStatus.EXPIRED)
+                persistBarrier(expired)
+                expired
+            } else {
+                report
+            }
+        }
+        barrierReportsState.value = updated
+    }
+
+    private fun updateBarrier(barrierId: String, transform: (BarrierReport) -> BarrierReport) {
+        var affectedPlaceId: String? = null
+        barrierReportsState.value = barrierReportsState.value.map { report ->
+            if (report.id == barrierId) {
+                affectedPlaceId = report.placeId
+                val next = transform(report)
+                persistBarrier(next)
+                next
+            } else {
+                report
+            }
+        }
+        affectedPlaceId?.let { invalidateAiSummary(it) }
+    }
+
+    private fun persistBarrier(report: BarrierReport) {
+        dao?.let { d ->
+            repoScope.launch {
+                d.upsertBarrierReport(report.toEntity())
+            }
+        }
+    }
+
+    fun saveOrUpdateVisitPlan(
+        placeId: String,
+        plannedDateLabel: String,
+        notes: String,
+        checklist: List<VisitChecklistItem> = defaultChecklistFor(placeId)
+    ) {
+        val existing = visitPlansState.value[placeId]
+        val plan = SavedVisitPlan(
+            placeId = placeId,
+            plannedDateLabel = plannedDateLabel.trim().ifBlank { "Upcoming Visit" },
+            notes = notes.trim(),
+            checklist = if (checklist.isEmpty()) (existing?.checklist ?: defaultChecklistFor(placeId)) else checklist,
+            updatedAtMillis = System.currentTimeMillis()
+        )
+        visitPlansState.value = visitPlansState.value + (placeId to plan)
+        dao?.let { d ->
+            repoScope.launch { d.upsertVisitPlan(plan.toEntity()) }
+        }
+        val uid = activeUid
+        if (uid != null && firestoreSync != null) {
+            repoScope.launch { firestoreSync.upsertVisitPlan(uid, plan) }
+        }
+    }
+
+    fun toggleChecklistItem(placeId: String, itemId: String) {
+        val current = visitPlansState.value[placeId] ?: SavedVisitPlan(
+            placeId = placeId,
+            plannedDateLabel = "Planned Visit",
+            notes = "",
+            checklist = defaultChecklistFor(placeId),
+            updatedAtMillis = System.currentTimeMillis()
+        )
+        val updatedChecklist = current.checklist.map { item ->
+            if (item.id == itemId) item.copy(isChecked = !item.isChecked) else item
+        }
+        val nextPlan = current.copy(checklist = updatedChecklist, updatedAtMillis = System.currentTimeMillis())
+        visitPlansState.value = visitPlansState.value + (placeId to nextPlan)
+        dao?.let { d ->
+            repoScope.launch { d.upsertVisitPlan(nextPlan.toEntity()) }
+        }
+        val uid = activeUid
+        if (uid != null && firestoreSync != null) {
+            repoScope.launch { firestoreSync.upsertVisitPlan(uid, nextPlan) }
+        }
+    }
+
+    fun addChecklistItem(placeId: String, label: String) {
+        val clean = label.trim()
+        if (clean.isBlank()) return
+        val current = visitPlansState.value[placeId] ?: SavedVisitPlan(
+            placeId = placeId,
+            plannedDateLabel = "Planned Visit",
+            notes = "",
+            checklist = defaultChecklistFor(placeId),
+            updatedAtMillis = System.currentTimeMillis()
+        )
+        val nextPlan = current.copy(
+            checklist = current.checklist + VisitChecklistItem(
+                id = "chk_${UUID.randomUUID().toString().take(8)}",
+                label = clean,
+                isChecked = false
+            ),
+            updatedAtMillis = System.currentTimeMillis()
+        )
+        visitPlansState.value = visitPlansState.value + (placeId to nextPlan)
+        dao?.let { d ->
+            repoScope.launch { d.upsertVisitPlan(nextPlan.toEntity()) }
+        }
+        val uid = activeUid
+        if (uid != null && firestoreSync != null) {
+            repoScope.launch { firestoreSync.upsertVisitPlan(uid, nextPlan) }
+        }
+    }
+
+    fun deleteVisitPlan(placeId: String) {
+        visitPlansState.value = visitPlansState.value - placeId
+        dao?.let { d ->
+            repoScope.launch { d.deleteVisitPlan(placeId) }
+        }
+        val uid = activeUid
+        if (uid != null && firestoreSync != null) {
+            repoScope.launch { firestoreSync.deleteVisitPlan(uid, placeId) }
+        }
+    }
+
+    private fun defaultChecklistFor(placeId: String): List<VisitChecklistItem> {
+        val place = placesState.value.find { it.id == placeId }
+        val base = mutableListOf(
+            VisitChecklistItem("chk_entry", "Confirm step-free entrance location (${place?.address ?: "main entry"})"),
+            VisitChecklistItem("chk_alerts", "Check active accessibility alerts on day of visit"),
+            VisitChecklistItem("chk_washroom", "Locate nearest accessible washroom / changing space")
+        )
+        if (place?.supportedRequirements?.get(RequirementKey.HEARING_LOOP) == FeatureAvailability.AVAILABLE) {
+            base.add(VisitChecklistItem("chk_audio", "Request hearing loop / caption unit at reception"))
+        }
+        return base
+    }
+
+    fun invalidateAiSummary(placeId: String) {
+        aiSummariesState.value = aiSummariesState.value - placeId
+        dao?.let { d ->
+            repoScope.launch { d.deleteAiSummary(placeId) }
+        }
+    }
+
+    fun invalidateAllAiSummaries() {
+        aiSummariesState.value = emptyMap()
+        dao?.let { d ->
+            repoScope.launch { d.clearAllAiSummaries() }
+        }
+    }
+
+    suspend fun generateOrGetAiSummary(
+        placeId: String,
+        passportProfile: PassportProfile = DefaultPassports.initialPassport.activeProfile,
+        forceRefresh: Boolean = false
+    ): AiSummary {
         val place = placesState.value.find { it.id == placeId }
             ?: throw IllegalArgumentException("Place not found: $placeId")
         val reviews = reviewsState.value.filter { it.placeId == placeId }
-        val stats = computeStats(place, reviews, null)
+        val barriers = barrierReportsState.value.filter { it.placeId == placeId }
 
-        val summary = geminiService.generateCommunitySummary(stats)
+        val cached = aiSummariesState.value[placeId]
+        if (!forceRefresh &&
+            cached != null &&
+            cached.profileContextId == passportProfile.id &&
+            cached.reviewCountAnalyzed == reviews.size
+        ) {
+            return cached
+        }
+
+        val stats = computeStats(
+            place = place,
+            reviews = reviews,
+            barriers = barriers,
+            visitPlan = visitPlansState.value[placeId],
+            aiSummary = null,
+            passportProfile = passportProfile
+        )
+
+        val summary = geminiService.generateCommunitySummary(stats, passportProfile)
         aiSummariesState.value = aiSummariesState.value + (placeId to summary)
+        dao?.upsertAiSummary(summary.toEntity())
         return summary
     }
 
-    private fun computeStats(place: Place, reviews: List<Review>, aiSummary: AiSummary?): PlaceWithStats {
-        if (reviews.isEmpty()) {
-            return PlaceWithStats(
-                place = place,
-                reviews = emptyList(),
-                overallScore = 4.0f,
-                stepFreeScore = 4.0f,
-                liftsScore = 4.0f,
-                washroomsScore = 4.0f,
-                seatingScore = 4.0f,
-                wayfindingScore = 4.0f,
-                reviewCount = 0,
-                aiSummary = aiSummary
-            )
-        }
+    suspend fun askAccessibilityAssistant(
+        query: String,
+        cityPlaces: List<PlaceWithStats>,
+        activeProfile: PassportProfile,
+        cityName: String
+    ): AskAccessPathResult {
+        return geminiService.answerAccessibilityQuery(
+            query = query,
+            places = cityPlaces,
+            activeProfile = activeProfile,
+            cityName = cityName
+        )
+    }
 
-        val stepFreeAvg = reviews.map { it.stepFreeRating }.average().toFloat()
-        val liftsAvg = reviews.map { it.liftsRating }.average().toFloat()
-        val washroomsAvg = reviews.map { it.washroomsRating }.average().toFloat()
-        val seatingAvg = reviews.map { it.seatingRating }.average().toFloat()
-        val wayfindingAvg = reviews.map { it.wayfindingRating }.average().toFloat()
-
+    private fun computeStats(
+        place: Place,
+        reviews: List<Review>,
+        barriers: List<BarrierReport>,
+        visitPlan: SavedVisitPlan?,
+        aiSummary: AiSummary?,
+        passportProfile: PassportProfile
+    ): PlaceWithStats {
+        val stepFreeAvg = if (reviews.isEmpty()) 4.0f else reviews.map { it.stepFreeRating }.average().toFloat()
+        val liftsAvg = if (reviews.isEmpty()) 4.0f else reviews.map { it.liftsRating }.average().toFloat()
+        val washroomsAvg = if (reviews.isEmpty()) 4.0f else reviews.map { it.washroomsRating }.average().toFloat()
+        val seatingAvg = if (reviews.isEmpty()) 4.0f else reviews.map { it.seatingRating }.average().toFloat()
+        val wayfindingAvg = if (reviews.isEmpty()) 4.0f else reviews.map { it.wayfindingRating }.average().toFloat()
         val overallAvg = (stepFreeAvg + liftsAvg + washroomsAvg + seatingAvg + wayfindingAvg) / 5.0f
+
+        val assessment = CanIVisitEngine.evaluate(
+            place = place,
+            reviews = reviews,
+            barrierReports = barriers,
+            passportProfile = passportProfile
+        )
+
+        val validCachedSummary = aiSummary?.takeIf {
+            it.profileContextId == passportProfile.id && it.reviewCountAnalyzed == reviews.size
+        }
 
         return PlaceWithStats(
             place = place,
@@ -176,7 +839,11 @@ class AccessPathRepository(
             seatingScore = seatingAvg,
             wayfindingScore = wayfindingAvg,
             reviewCount = reviews.size,
-            aiSummary = aiSummary
+            aiSummary = validCachedSummary,
+            barrierReports = barriers,
+            canIVisit = assessment,
+            confidenceLevel = assessment.confidenceLevel,
+            visitPlan = visitPlan
         )
     }
 }

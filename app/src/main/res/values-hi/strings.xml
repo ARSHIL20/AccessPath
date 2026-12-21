@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AccessPath</string>
+    <string name="brand_tagline">बाधाओं से परे। आपकी पहुँच में।</string>
+    <string name="splash_tagline">बाधाओं से परे। आपकी पहुँच में।</string>
+
+    <!-- Primary Tabs (5 destinations) -->
+    <string name="nav_home">होम</string>
+    <string name="nav_explore">खोजें</string>
+    <string name="nav_map">नेविगेट</string>
+    <string name="nav_saved">सहेजे गए</string>
+    <string name="nav_profile">प्रोफ़ाइल</string>
+
+    <!-- Onboarding & Auth -->
+    <string name="welcome_title">AccessPath</string>
+    <string name="welcome_subtitle">सीढ़ी-रहित मार्ग और सुगम स्थान खोजें।</string>
+    <string name="login_welcome_heading">वापसी पर स्वागत है</string>
+    <string name="login_subtitle">AccessPath जारी रखने के लिए लॉग इन करें।</string>
+    <string name="login_no_account">खाता नहीं है?</string>
+    <string name="action_get_started">शुरू करें</string>
+    <string name="action_sign_in">लॉग इन करें</string>
+    <string name="action_sign_up">साइन अप करें</string>
+    <string name="action_create_account">खाता बनाएँ</string>
+    <string name="action_forgot_password">पासवर्ड भूल गए?</string>
+    <string name="action_send_reset">रीसेट लिंक भेजें</string>
+    <string name="action_continue_guest">अतिथि के रूप में जारी रखें</string>
+    <string name="action_skip">छोड़ें</string>
+    <string name="action_continue_google">Google से जारी रखें</string>
+    <string name="action_sign_out">लॉग आउट</string>
+    <string name="action_delete_account">खाता हटाएँ</string>
+
+    <!-- Home & Explore -->
+    <string name="home_subtitle">सुगम मार्ग और आस-पास के स्थान।</string>
+    <string name="home_search_placeholder">स्थान, अस्पताल, कैफ़े खोजें…</string>
+    <string name="home_section_featured">आस-पास के स्थान</string>
+    <string name="home_section_recent">हाल ही में</string>
+    <string name="home_section_recommended">आपके लिए अनुशंसित</string>
+    <string name="home_section_nearby">आपके क्षेत्र के स्थान</string>
+    <string name="home_section_alerts">सुगम्यता सूचनाएँ</string>
+    <string name="action_view_all">सभी देखें</string>
+    <string name="action_add_place">स्थान जोड़ें</string>
+    <string name="action_ask_accesspath">AccessPath से पूछें</string>
+    <string name="action_find_route">मार्ग खोजें</string>
+    <string name="action_nearby_places">आस-पास</string>
+    <string name="action_report_barrier">बाधा रिपोर्ट करें</string>
+    <string name="action_saved_places">सहेजे गए</string>
+
+    <!-- Logout Dialog -->
+    <string name="logout_dialog_title">AccessPath से लॉग आउट करें?</string>
+    <string name="logout_dialog_message">क्या आप वाकई अपने खाते से लॉग आउट करना चाहते हैं?</string>
+    <string name="action_cancel">रद्द करें</string>
+
+    <!-- Common Actions & States -->
+    <string name="action_search">खोजें</string>
+    <string name="action_clear_search">खोज साफ़ करें</string>
+    <string name="action_voice_search">ध्वनि खोज</string>
+    <string name="action_filters">फ़िल्टर विकल्प</string>
+    <string name="action_retry">पुनः प्रयास करें</string>
+    <string name="action_view_on_map">मानचित्र पर देखें</string>
+    <string name="state_loading">सुगम्यता जानकारी लोड हो रही है…</string>
+
+    <!-- Content Descriptions -->
+    <string name="cd_accesspath_logo">AccessPath लोगो</string>
+    <string name="cd_notifications">सूचनाएँ और अलर्ट</string>
+    <string name="cd_open_profile">प्रोफ़ाइल खोलें</string>
+    <string name="cd_venue_photo">%1$s की तस्वीर</string>
+    <string name="cd_save_venue">%1$s सहेजें</string>
+    <string name="cd_remove_saved">%1$s को सहेजे गए से हटाएँ</string>
+</resources>

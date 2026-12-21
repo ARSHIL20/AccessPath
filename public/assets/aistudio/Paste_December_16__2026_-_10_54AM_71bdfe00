@@ -1,0 +1,1309 @@
+PROJECT: ACCESSPATH 2.0
+COMPLETE PRODUCT ENHANCEMENT, UI/UX REDESIGN,
+AUTHENTICATION, REAL GOOGLE MAPS AND ACCESSIBILITY
+
+Act as a senior Android engineer, lead product designer,
+UI/UX specialist, accessibility expert, product manager,
+QA engineer and performance optimization engineer.
+
+You are working on my existing Android application called
+AccessPath.
+
+AccessPath is an accessibility-first venue discovery,
+personalized recommendation and community contribution
+application.
+
+The objective is to transform the existing application into
+a polished, modern, innovative, responsive and reliable
+Android product.
+
+Preserve the existing Kotlin, Jetpack Compose, Material
+Design 3, MVVM, StateFlow, Coroutines and repository
+architecture wherever appropriate.
+
+Existing application ID:
+com.aistudio.accesspath.trkqmn
+
+Do not change the application ID unnecessarily.
+
+Inspect the existing project before making modifications.
+
+Do not create another unrelated application.
+
+Do not unnecessarily replace working functionality.
+
+Implement the following phases sequentially and verify
+each phase before continuing.
+
+
+==================================================
+PHASE 1 — COMPLETE EXISTING APPLICATION ANALYSIS
+==================================================
+
+Inspect the entire project, including:
+
+- AndroidManifest.xml
+- Gradle configuration
+- MainActivity
+- Navigation architecture
+- HomeScreen.kt
+- PlaceDetailScreen.kt
+- InteractiveVenuesMap.kt
+- UserProfileScreen.kt
+- FilterChipRow.kt
+- AddPlaceSheet
+- ReviewSubmissionSheet
+- ReviewCard.kt
+- GeminiAiService.kt
+- AiSummaryCard.kt
+- Place.kt
+- AccessPathRepository
+- UserProfileRepository
+- Existing ViewModels
+- Themes and typography
+- Drawable resources
+- Font resources
+- Existing automated tests
+
+Identify and fix:
+
+- Homepage content positioned too close to the status bar
+- Inconsistent top spacing between screens
+- Incorrect grid alignment
+- Excessive or insufficient padding
+- Inconsistent margins
+- Misaligned typography
+- Text overlapping
+- Text clipping
+- Unnecessary blank areas
+- Repeated buttons
+- Repeated navigation destinations
+- Duplicate header and footer actions
+- Inconsistent icon sizes
+- Unresponsive buttons
+- Broken navigation
+- Incorrect scrolling behaviour
+- Performance bottlenecks
+- Missing loading and error states
+- Incorrect accessibility information
+- Hardcoded demonstration data presented as real data
+
+Create a prioritized internal implementation checklist.
+
+Proceed with the actual implementation after completing
+the analysis.
+
+
+==================================================
+PHASE 2 — ORIGINAL ACCESSPATH BRAND IDENTITY
+==================================================
+
+Design an original, premium and minimal AccessPath logo.
+
+The logo concept should combine:
+
+- An abstract location pin
+- An accessible curved pathway
+- A subtle letter A
+- A sense of movement, inclusion and discovery
+
+Avoid overly complicated illustrations.
+
+Avoid using a wheelchair symbol as the entire brand
+identity because the application supports multiple
+accessibility requirements.
+
+Create the actual logo assets and integrate them into
+the application.
+
+Provide:
+
+- VectorDrawable logo
+- Transparent logo
+- Light mode logo
+- Dark mode logo
+- Monochrome logo
+- Adaptive Android launcher icon
+- Foreground launcher asset
+- Background launcher asset
+- Themed notification icon where applicable
+- Splash screen branding
+- Compact header logo
+- Full AccessPath wordmark
+
+Ensure the logo remains recognizable at 24dp, 32dp,
+48dp and application launcher sizes.
+
+Use the logo consistently throughout:
+
+- Splash screen
+- Welcome screen
+- Sign-in screen
+- Sign-up screen
+- Home screen
+- About section
+
+Do not repeatedly display large logos on every page.
+
+Brand name: AccessPath
+Tagline: Know before you go.
+
+
+==================================================
+PHASE 3 — COMPLETE DESIGN SYSTEM
+==================================================
+
+Create a centralized design system using Material
+Design 3 and reusable Compose components.
+
+Design direction:
+
+- Modern
+- Premium
+- Minimal
+- Friendly
+- Calm
+- Accessible
+- Professional
+- Clean and spacious
+- Native Android experience
+
+Use the following initial colour palette:
+
+Primary: #00695C
+Secondary: #00897B
+Soft Mint: #E5F5F0
+Information: #2563EB
+Background: #F7FAF9
+Surface: #FFFFFF
+Primary Text: #142D29
+Secondary Text: #526560
+Warning: #B45309
+Error: #B42318
+
+Create a complete dark mode colour scheme.
+
+Validate contrast for all text, icons, buttons,
+disabled states and selected states.
+
+Use Plus Jakarta Sans for headings and Inter for
+body text.
+
+Typography hierarchy:
+
+Display heading: 30sp Bold
+Main screen heading: 26sp Bold
+Section heading: 20sp SemiBold
+Card heading: 18sp SemiBold
+Body text: 16sp Regular
+Button text: 15sp SemiBold
+Secondary text: 14sp Regular
+Caption: 13sp Medium
+Navigation label: 12sp Medium
+
+Use appropriate line heights and consistent letter spacing.
+
+Create reusable centralized tokens for:
+
+- Colours
+- Typography
+- Spacing
+- Shapes
+- Shadows
+- Elevation
+- Animation duration
+- Icon sizes
+- Content widths
+
+Use 4dp and 8dp spacing increments.
+
+Avoid excessive gradients, unnecessary borders,
+oversized shadows and distracting animations.
+
+Create reusable components including:
+
+AccessPathScaffold
+AccessPathTopBar
+AccessPathLogo
+AccessPathSearchBar
+AccessPathButton
+AccessPathTextField
+AccessPathVenueCard
+AccessPathSectionHeader
+AccessPathFilterChip
+AccessPathBottomNavigation
+AccessPathLoadingState
+AccessPathEmptyState
+AccessPathErrorState
+AccessPathStatusBadge
+AccessPathBottomSheet
+
+Use these components consistently.
+
+
+==================================================
+PHASE 4 — FIX TOP SPACING AND RESPONSIVE LAYOUT
+==================================================
+
+This is a critical requirement.
+
+The current homepage upper section is positioned too
+close to the top of the device.
+
+Inspect the Profile screen and use its comfortable
+upper spacing as a visual reference.
+
+Create consistent top spacing throughout the application.
+
+Use proper Android WindowInsets, safeDrawing,
+statusBarsPadding and Scaffold content padding.
+
+Apply each inset only once.
+
+Do not hardcode the status-bar height.
+
+Do not add duplicate safe-area padding.
+
+Maintain approximately 16–20dp of comfortable visual
+space after applicable system insets on normal screens.
+
+Apply consistent spacing to:
+
+- Authentication screens
+- Home
+- Map overlays
+- Saved
+- Profile
+- Settings
+- Search
+- Place details
+- Edit profile
+- Reviews
+- Add venue
+- AI assistant
+
+Allow intentional edge-to-edge imagery and map content,
+while keeping interactive controls inside safe areas.
+
+Support:
+
+- Small Android phones
+- Standard phones
+- Large phones
+- Tablets
+- Foldable devices
+- Landscape orientation
+- Split-screen mode
+- Different display densities
+- Display cutouts
+- Gesture navigation
+- Three-button navigation
+- Large font settings
+- Software keyboard visibility
+
+Use available window width and adaptive layouts.
+
+Below 360dp:
+1 column, 12dp horizontal padding.
+
+360–599dp:
+1 column, 16dp horizontal padding.
+
+600–839dp:
+2 columns, 24dp horizontal padding.
+
+840–1199dp:
+3 columns, 32dp horizontal padding.
+
+1200dp and above:
+Up to 4 columns, 40dp horizontal padding
+and a suitable maximum content width.
+
+Use these as starting breakpoints and adapt based on
+actual available content width and font scale.
+
+Avoid fixed heights for variable-length text.
+
+Prevent horizontal overflow.
+
+Ensure all components remain usable at 200% font scale.
+
+Use adaptive navigation rails and two-pane layouts
+on larger screens where appropriate.
+
+Maintain compatibility with the existing minimum
+Android SDK unless a genuine dependency requires change.
+
+
+==================================================
+PHASE 5 — SPLASH SCREEN AND ONBOARDING
+==================================================
+
+Create a professional application launch experience.
+
+Use the Android SplashScreen API with appropriate
+backward compatibility.
+
+Display the original AccessPath logo.
+
+Use a subtle logo reveal or fade transition.
+
+Do not add artificial loading delays.
+
+Create a welcome screen for first-time users.
+
+Suggested content:
+
+Welcome to AccessPath
+
+Discover places that meet your accessibility needs.
+
+Primary button:
+Get started
+
+Secondary action:
+Sign in
+
+Additional action:
+Continue as guest
+
+Provide a short, optional onboarding experience
+explaining:
+
+- Discover accessible places
+- Find places matching your requirements
+- Contribute to the community
+
+Allow users to skip onboarding.
+
+Remember onboarding completion.
+
+Do not repeatedly show onboarding to returning users.
+
+Request location permissions only when the user
+chooses a location-dependent feature.
+
+
+==================================================
+PHASE 6 — REAL AUTHENTICATION SYSTEM
+==================================================
+
+Implement a functional authentication system.
+
+Prefer Firebase Authentication with Android
+Credential Manager for Google Sign-In unless the
+existing project already has a suitable authentication
+backend.
+
+Create the following screens:
+
+1. Welcome
+2. Sign In
+3. Sign Up
+4. Forgot Password
+5. Email Verification
+6. Accessibility Preferences
+7. Account Settings
+
+SIGN-IN SCREEN
+
+Include:
+
+- Original AccessPath logo
+- Welcome back heading
+- Short supporting text
+- Email address field
+- Password field
+- Show/hide password
+- Forgot password
+- Sign in button
+- Continue with Google
+- Create account link
+- Continue as guest
+
+SIGN-UP SCREEN
+
+Include:
+
+- Full name
+- Email
+- Password
+- Confirm password
+- Password requirements
+- Terms and privacy acknowledgement
+- Create account
+- Continue with Google
+- Existing account sign-in link
+
+Implement:
+
+- Real email and password authentication
+- Google authentication
+- Input validation
+- Password reset
+- Email verification
+- Authentication session restoration
+- Logout
+- Account deletion
+- Proper loading indicators
+- Clear authentication errors
+- Duplicate submission prevention
+- Secure account-specific data access
+
+Keep guest browsing available.
+
+Require authentication for account-linked contributions
+and synchronization where necessary.
+
+Do not store plaintext passwords.
+
+Do not create simulated successful authentication.
+
+If Firebase configuration or credentials are missing,
+implement the integration architecture and clearly
+document the remaining configuration.
+
+
+==================================================
+PHASE 7 — NAVIGATION SIMPLIFICATION
+==================================================
+
+Use exactly four primary navigation destinations:
+
+1. Home
+2. Map
+3. Saved
+4. Profile
+
+Remove the existing repetitive application footer.
+
+Remove redundant navigation menus.
+
+Remove duplicate Profile shortcuts from the homepage.
+
+Remove unnecessary hamburger menus.
+
+Do not create a separate Passport page, Passport tab,
+Passport button or Passport navigation destination.
+
+All accessibility preferences must be managed inside
+the Profile screen.
+
+Place the following inside Profile:
+
+- Personal information
+- Accessibility preferences
+- My reviews
+- My contributions
+- Notification preferences
+- Appearance
+- Language
+- Privacy
+- Help and support
+- About AccessPath
+- Account management
+- Logout
+
+Keep one Add Place action.
+
+Keep one View on Map action on the venue details page.
+
+Avoid multiple buttons performing the same action
+within the same screen.
+
+Preserve navigation state and scroll position.
+
+Prevent duplicate route creation.
+
+Implement correct Android system Back behaviour.
+
+
+==================================================
+PHASE 8 — COMPLETE HOMEPAGE REDESIGN
+==================================================
+
+Redesign the homepage with a polished, modern,
+accessible and visually impressive layout.
+
+The upper section is currently too close to the
+status bar and needs better spacing.
+
+Use the following hierarchy:
+
+SECTION 1 — HEADER
+
+- Original compact logo
+- AccessPath wordmark
+- Current location selector
+- Notification icon only if notifications work
+
+Keep the header visually balanced.
+
+SECTION 2 — PERSONAL GREETING
+
+Display a time-based personalized greeting when
+the user's name is available.
+
+Example:
+
+Good morning, Arshil
+
+Find places that work for you.
+
+Use a suitable guest greeting for unauthenticated users.
+
+Avoid oversized text and excessive vertical space.
+
+SECTION 3 — SEARCH
+
+Create a prominent search field.
+
+Placeholder:
+
+Search places, hospitals, cafés and more
+
+Include:
+
+- Search icon
+- Clear action
+- Voice search
+- Filter action
+- Recent searches
+- Autocomplete suggestions
+
+SECTION 4 — CATEGORIES
+
+Create accessible horizontally scrollable categories:
+
+- All
+- Restaurants
+- Hospitals
+- Shopping
+- Parks
+- Education
+- Hotels
+- Transport
+- Public services
+- Entertainment
+
+Use consistent icons, labels and selected states.
+
+SECTION 5 — PERSONALIZATION
+
+Display a compact accessibility preference summary.
+
+Example:
+
+Showing places suitable for wheelchair access.
+
+Allow users to update preferences through Profile.
+
+SECTION 6 — RECOMMENDED FOR YOU
+
+Display personalized locations using actual
+accessibility information and user requirements.
+
+SECTION 7 — NEARBY PLACES
+
+Display real nearby venues using Google Places data.
+
+SECTION 8 — COMMUNITY ALERTS
+
+Display relevant recent accessibility alerts only
+when genuine reports exist.
+
+Avoid repetitive venue sections.
+
+Do not show the same place repeatedly across several
+homepage sections unless there is a clear reason.
+
+Ensure useful venue content is visible early.
+
+Do not turn the homepage into a collection of
+unnecessary banners and cards.
+
+
+==================================================
+PHASE 9 — PREMIUM VENUE CARDS
+==================================================
+
+Create visually consistent venue cards with:
+
+- Real venue photograph
+- Rounded corners
+- Bookmark action
+- Venue name
+- Actual address or neighborhood
+- Distance when available
+- Category
+- Accessibility compatibility
+- Review count
+- One important accessibility insight
+
+Use consistent image aspect ratios.
+
+Use Coil for efficient loading and caching.
+
+Implement proper placeholders and failure states.
+
+Use real venue-specific photographs when permitted.
+
+Observe Google Places attribution and photo-display
+requirements.
+
+Do not display unrelated architectural photographs
+as genuine photographs of real locations.
+
+Make the entire card clickable.
+
+Remove repetitive Details buttons.
+
+Remove simultaneous automatic slideshows from
+homepage cards.
+
+Use a manual image gallery inside venue details.
+
+Keep text aligned and readable.
+
+Separate Google ratings, community accessibility
+ratings and personalized compatibility scores.
+
+Do not combine them into a misleading single rating.
+
+
+==================================================
+PHASE 10 — REAL GOOGLE MAPS INTEGRATION
+==================================================
+
+Replace the existing custom illustrated map with
+a real Google Maps implementation.
+
+Use compatible current versions of:
+
+- Google Maps SDK for Android
+- Maps Compose
+- Places SDK for Android
+- Fused Location Provider
+- Appropriate Google Maps utilities
+
+Verify dependency compatibility with the existing
+Kotlin, Compose and Gradle configuration.
+
+Implement:
+
+- Real Google Maps tiles
+- Real geographical coordinates
+- Current location
+- Search autocomplete
+- Nearby place discovery
+- Real place names
+- Real addresses
+- Place categories
+- Opening hours when available
+- Place photographs when available
+- Distance calculation
+- Map markers
+- Marker clustering
+- Smooth camera movement
+- Pinch zoom
+- Recenter
+- My location
+- Selected venue preview
+- Fullscreen map
+- Map and list synchronization
+- Search this area
+- Directions through Google Maps
+
+Use Google Place IDs as stable identifiers where
+appropriate.
+
+Allow manual city selection.
+
+Support Prayagraj, Uttar Pradesh, India as a selectable
+location and support other cities through search.
+
+Do not permanently hardcode one city.
+
+Request location permission only when required.
+
+Support approximate location.
+
+Handle:
+
+- Permission denied
+- GPS unavailable
+- No internet
+- API quota exceeded
+- Invalid configuration
+- Empty search results
+- Missing coordinates
+
+Use actual API responses.
+
+Do not invent real venue names, accessibility facilities,
+addresses, ratings, opening hours or photographs.
+
+Use available Google accessibility attributes where
+supported and permitted.
+
+Keep community accessibility information separate
+from provider-supplied information.
+
+Do not claim that standard Google Maps directions
+are wheelchair-accessible routes without appropriate
+routing evidence.
+
+Apply API restrictions, billing controls and usage
+limits.
+
+Restrict Android SDK keys to the appropriate package
+and signing certificate.
+
+Keep server-side service credentials on a backend.
+
+Follow Google Maps Platform attribution, licensing,
+storage and caching requirements.
+
+Clearly document required Google Cloud configuration.
+
+Do not pretend live maps are functional if API
+credentials are missing.
+
+
+==================================================
+PHASE 11 — REDESIGN PLACE DETAILS
+==================================================
+
+Create a clear and informative place details page.
+
+Use this content hierarchy:
+
+1. Real place image gallery
+2. Back, Save and Share actions
+3. Place name
+4. Address and category
+5. Opening status and distance
+6. AccessMatch assessment
+7. Essential accessibility warnings
+8. Facilities
+9. Accessibility journey
+10. AI-generated summary
+11. Community reviews
+12. Contribution actions
+13. Directions
+
+Avoid repeating place information.
+
+Use expandable sections for secondary information.
+
+Display:
+
+- Step-free entrance
+- Accessible parking
+- Elevator
+- Accessible washroom
+- Wheelchair-friendly seating
+- Tactile pathways
+- Braille signage
+- Hearing assistance
+- Automatic doors
+- Quiet areas
+- Lighting conditions
+- Resting areas
+
+Only display confirmed information as confirmed.
+
+Represent unknown information explicitly.
+
+
+==================================================
+PHASE 12 — ACCESSMATCH PERSONALIZATION ENGINE
+==================================================
+
+Create a signature feature called AccessMatch.
+
+AccessMatch determines how well a venue meets a
+user's selected accessibility requirements.
+
+Allow users to classify requirements as:
+
+- Essential
+- Preferred
+- Not required
+
+Support accessibility preferences for:
+
+- Wheelchair users
+- Senior citizens
+- Walker and cane users
+- Blind and low-vision users
+- Deaf and hard-of-hearing users
+- Sensory-sensitive users
+- Parents with strollers
+- Custom requirements
+- Multiple family requirements
+
+Calculate compatibility using available evidence.
+
+Display:
+
+- Suitable
+- Partially suitable
+- Essential requirement unmet
+- Insufficient information
+
+Show percentage compatibility only when a defined
+minimum evidence threshold is satisfied.
+
+Explain why the assessment was produced.
+
+A missing essential requirement must override a high
+numerical score.
+
+Unknown information must never be interpreted as
+confirmed accessibility.
+
+Show separate evidence coverage and information
+freshness indicators.
+
+Implement automated tests for the scoring logic.
+
+
+==================================================
+PHASE 13 — INNOVATIVE PRODUCT FEATURES
+==================================================
+
+FEATURE 1 — ASK ACCESSPATH
+
+Create a natural-language AI assistant.
+
+Support questions such as:
+
+Find a wheelchair-accessible café near me.
+
+Which nearby hospital has a step-free entrance?
+
+Find a quiet restaurant suitable for my family.
+
+Use actual place information and community evidence.
+
+Prevent unsupported accessibility claims.
+
+Show source information and uncertainty.
+
+FEATURE 2 — BEFORE YOU GO
+
+Generate a personalized visit checklist containing:
+
+- Recommended entrance
+- Opening hours
+- Parking availability
+- Accessibility facilities
+- Current barriers
+- Important contact information
+- Alternative venues
+- Directions
+
+FEATURE 3 — SMART ALTERNATIVES
+
+When a venue fails essential requirements,
+recommend nearby alternatives with better evidence.
+
+Explain why each alternative may be preferable.
+
+FEATURE 4 — LIVE BARRIER REPORTS
+
+Support community reports for:
+
+- Broken elevators
+- Blocked ramps
+- Construction work
+- Closed accessible washrooms
+- Obstructed entrances
+- Temporary pathway problems
+- Excessive crowding
+
+Include timestamps, confirmation, moderation,
+resolution and expiry logic.
+
+FEATURE 5 — QUICK COMMUNITY CONTRIBUTIONS
+
+Allow users to answer simple questions such as:
+
+Does this entrance have steps?
+
+Yes / No / Not sure
+
+Allow optional supporting photographs.
+
+FEATURE 6 — VENUE COMPARISON
+
+Allow users to compare up to three saved venues.
+
+Compare:
+
+- Distance
+- Accessibility requirements
+- AccessMatch
+- Opening hours
+- Community reports
+- Information confidence
+- Available facilities
+
+FEATURE 7 — INFORMATION FRESHNESS
+
+Show when important information was last confirmed.
+
+Use labels such as:
+
+Confirmed today
+Recently updated
+Needs reconfirmation
+Information unavailable
+
+FEATURE 8 — FAMILY MODE
+
+Allow a user to combine accessibility requirements
+for multiple people when planning an outing.
+
+Manage this inside Profile.
+
+FEATURE 9 — VOICE AND LANGUAGE
+
+Support English and Hindi localization.
+
+Use Android string resources.
+
+Implement voice search with appropriate permission
+handling and text input fallback.
+
+
+==================================================
+PHASE 14 — PROFILE PAGE REDESIGN
+==================================================
+
+Use one unified Profile screen.
+
+Do not add a separate Accessibility Passport page.
+
+Maintain comfortable upper spacing and apply the
+same spacing principles throughout the application.
+
+Organize Profile into:
+
+- Profile photograph or initials
+- Full name
+- Email
+- Edit profile
+- Accessibility preferences
+- My activity
+- My reviews
+- My contributions
+- Notification preferences
+- Appearance
+- Language
+- Privacy and security
+- Help and support
+- About
+- Logout
+
+Use grouped settings with clear labels and icons.
+
+Avoid excessive large cards.
+
+Implement functional profile editing.
+
+Support:
+
+- Change profile picture
+- Edit name
+- Update personal details
+- Update accessibility preferences
+- Save changes
+- Cancel changes
+- Account deletion
+
+Do not display a verified account badge without
+genuine verification.
+
+Keep accessibility preferences private by default.
+
+
+==================================================
+PHASE 15 — SAVED PLACES AND DATA PERSISTENCE
+==================================================
+
+Create a dedicated Saved screen.
+
+Support:
+
+- Save and remove venue
+- Search saved venues
+- Sort saved venues
+- Compare places
+- Recently viewed places
+- Saved visit plans
+- Offline access to permitted information
+
+Use Room for appropriate local persistence.
+
+Use Firebase Firestore or an existing compatible
+backend for account-linked synchronization.
+
+Implement account-specific access rules.
+
+Prevent one user's private information from being
+visible to another account.
+
+Provide synchronization status and conflict handling.
+
+Respect third-party data storage requirements.
+
+Avoid unnecessary API requests.
+
+
+==================================================
+PHASE 16 — ANIMATIONS AND PERFORMANCE
+==================================================
+
+Implement subtle and purposeful animations.
+
+Use:
+
+- Smooth screen transitions
+- Button press feedback
+- Animated filter selection
+- Bookmark feedback
+- Bottom-sheet transitions
+- Smooth map camera movement
+- Loading placeholders
+- Expandable content transitions
+
+Prefer animation durations between 150 and 300ms
+for ordinary interface interactions.
+
+Respect reduced-motion preferences and system
+animation settings.
+
+Avoid:
+
+- Continuous decorative animations
+- Multiple simultaneous image transitions
+- Excessive blur
+- Unnecessary recomposition
+- Heavy work on the main thread
+- Repeated network requests
+- Artificial loading delays
+
+Optimize:
+
+- Startup time
+- Compose recomposition
+- Lazy list rendering
+- Stable item keys
+- Image loading
+- Network requests
+- Search debouncing
+- Database access
+- Memory consumption
+- Battery consumption
+- Map marker rendering
+
+Use profiling and performance measurements where
+available.
+
+Do not claim performance improvements without
+measurement.
+
+
+==================================================
+PHASE 17 — ACCESSIBILITY AND SECURITY
+==================================================
+
+AccessPath itself must be accessible.
+
+Implement:
+
+- TalkBack support
+- Meaningful content descriptions
+- Logical focus order
+- Keyboard navigation
+- Switch access
+- Minimum 48dp interactive targets
+- Dynamic font scaling
+- High-contrast support
+- Reduced motion
+- Accessible form errors
+- Accessible map alternatives
+- Text alternatives for icons
+- Non-colour status indicators
+
+Target applicable WCAG 2.2 AA requirements and
+Android accessibility guidance.
+
+Protect:
+
+- User accounts
+- Email addresses
+- Location information
+- Accessibility preferences
+- Authentication tokens
+- Community contributions
+- Uploaded photographs
+
+Do not expose server-side API secrets inside the APK.
+
+Do not log sensitive personal information.
+
+Use least-privilege permissions.
+
+Implement secure backend authorization and validation.
+
+Provide users with control over their personal data.
+
+
+==================================================
+PHASE 18 — FINAL APPLICATION TESTING
+==================================================
+
+Perform a complete functional and visual audit after
+implementation.
+
+Test every application screen.
+
+Test the following screen widths:
+
+- 320dp
+- 360dp
+- 375dp
+- 393dp
+- 412dp
+- 480dp
+- 600dp
+- 768dp
+- 840dp
+- 1024dp
+- 1280dp
+
+Test relevant supported Android versions from the
+existing minimum SDK through the current target
+and newer available emulator versions.
+
+Test:
+
+- Light mode
+- Dark mode
+- Portrait
+- Landscape
+- Foldables
+- Tablets
+- Split-screen
+- 100% font scaling
+- 130% font scaling
+- 150% font scaling
+- 200% font scaling
+- Slow network
+- Offline mode
+- Permission denial
+- Missing API configuration
+- Empty results
+- Long names
+- Missing photographs
+- Screen rotation
+- Application restart
+- Process recreation
+- Keyboard visibility
+
+Verify:
+
+- No duplicate navigation actions
+- No unnecessary repeated content
+- No overlapping components
+- No clipped essential text
+- No inaccessible buttons
+- No content behind system bars
+- No excessive empty spaces
+- No incorrect map coordinates
+- No fabricated accessibility information
+- No broken authentication flows
+- No unresponsive buttons
+- No broken links
+- No unnecessary loading screens
+
+Run:
+
+- Existing unit tests
+- New scoring tests
+- Repository tests
+- Authentication tests
+- Compose UI tests
+- Android lint
+- Debug APK build
+- Relevant instrumentation tests
+
+Fix discovered problems and rerun affected tests.
+
+Do not remove failing tests simply to obtain a passing
+build.
+
+
+==================================================
+PHASE 19 — FINAL DELIVERY
+==================================================
+
+Provide a complete implementation report containing:
+
+1. Existing problems identified.
+2. Layout and grid corrections.
+3. Typography improvements.
+4. Duplicate buttons and menus removed.
+5. Logo assets created.
+6. Authentication implementation status.
+7. Google Maps integration status.
+8. Google Places integration status.
+9. New features implemented.
+10. Accessibility improvements.
+11. Security improvements.
+12. Performance measurements.
+13. Device compatibility results.
+14. Build and test results.
+15. Files created and modified.
+16. Remaining external configuration requirements.
+17. Updated README.
+18. Updated Product Requirements Document.
+19. Screenshots of completed screens where available.
+20. Debug APK when successfully generated.
+
+IMPORTANT FINAL INSTRUCTIONS
+
+Implement actual working functionality.
+
+Do not deliver only visual mockups.
+
+Do not introduce unnecessary features that clutter
+the experience.
+
+Do not use fake authentication.
+
+Do not present demonstration venues as live Google
+Places results.
+
+Do not create a separate Passport page.
+
+Do not duplicate Profile navigation.
+
+Do not repeatedly display the same actions across
+the header, footer and content.
+
+Maintain the same professional design language
+throughout every screen.
+
+Prioritize usability, accessibility, reliability and
+real-world usefulness.
+
+Where credentials, external services or device access
+are unavailable, complete all independent implementation
+work and accurately document what remains unverified.
+
+The final application should feel cohesive, modern,
+trustworthy, responsive, polished and genuinely useful.

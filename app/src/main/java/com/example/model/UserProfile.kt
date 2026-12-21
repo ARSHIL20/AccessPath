@@ -2,18 +2,20 @@ package com.example.model
 
 /**
  * Data model for User Profile.
+ * Note: isEmailVerified defaults to false for guest/sample profiles and reflects
+ * FirebaseAuth.currentUser?.isEmailVerified when authenticated via Google Sign-In.
  */
 data class UserProfile(
-    val id: String = "user_default_id",
-    val fullName: String = "Alex Morgan",
-    val email: String = "alex.morgan@accesspath.org",
-    val phone: String = "+1 (415) 890-2451",
+    val id: String = "guest_local",
+    val fullName: String = "Guest Explorer",
+    val email: String = "",
+    val phone: String = "",
     val location: String = "San Francisco, CA",
     val avatarIndex: Int = 0,
     val preferredProfile: AccessibilityProfile = AccessibilityProfile.WHEELCHAIR,
-    val bio: String = "Accessibility advocate and urban explorer. Passionate about step-free public transit and tactile wayfinding.",
-    val isEmailVerified: Boolean = true,
-    val reviewsCount: Int = 8,
-    val helpfulVotesCount: Int = 34,
-    val savedPlacesCount: Int = 4
+    val bio: String = "Exploring step-free entrances, elevators, accessible washrooms, and calm sensory environments.",
+    val isEmailVerified: Boolean = false,
+    val reviewsCount: Int = 0,
+    val helpfulVotesCount: Int = 0,
+    val savedPlacesCount: Int = 0
 )

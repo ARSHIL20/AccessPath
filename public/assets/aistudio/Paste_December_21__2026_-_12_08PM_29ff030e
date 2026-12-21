@@ -1,0 +1,971 @@
+Act as a senior UI/UX designer, mobile application designer, accessibility specialist, and experienced full-stack developer.
+
+Review the entire existing Access Path application, including its source code, navigation, screens, components, authentication, user flows, and existing functionality. Redesign and enhance the application to make it modern, professional, visually appealing, accessible, intuitive, and fully responsive.
+
+The current application feels overcrowded, especially on the Home page. The color combination, spacing, typography, alignment, and visual hierarchy need significant improvement.
+
+Preserve the existing core functionality, business logic, APIs, database connections, and working features. Improve the user experience without unnecessarily rebuilding working functionality.
+
+Do not simply provide recommendations. Implement the improvements throughout the application.
+
+==================================================
+PHASE 1 — COMPLETE APPLICATION AUDIT
+==================================================
+
+Before making changes, thoroughly inspect every existing screen and identify:
+
+- Overcrowded sections.
+- Unnecessary content and repeated information.
+- Poor color combinations.
+- Incorrect padding and margins.
+- Inconsistent typography.
+- Misaligned components.
+- Unnecessary empty spaces.
+- Overlapping elements.
+- Inconsistent card sizes.
+- Broken or unnecessary navigation.
+- Missing authentication screens.
+- Missing logout functionality.
+- Unresponsive layouts.
+- Poor accessibility.
+- Non-functional buttons and interactions.
+- Inconsistent icons and illustrations.
+- Unnecessary decorative elements.
+- Slow-loading components and images.
+- Features that should have dedicated pages.
+
+Understand the purpose of Access Path and its target users before changing the design.
+
+Create a consistent design system and apply it across the entire application.
+
+==================================================
+PHASE 2 — NEW COLOR PALETTE AND DESIGN SYSTEM
+==================================================
+
+Replace the existing color combination with a premium, modern, black and neon-green design.
+
+The application should feel clean, sophisticated, trustworthy, and technology-focused.
+
+Use the following recommended color palette.
+
+PRIMARY DARK THEME
+
+- Main Background       #080B0A
+- Secondary Background  #0E1311
+- Card Background       #141A17
+- Elevated Surface      #1B231F
+- Primary Neon Green    #39FF88
+- Secondary Green       #22C55E
+- Soft Green            #86EFAC
+- Primary Text          #F5F7F6
+- Secondary Text        #AAB7B0
+- Muted Text            #8B9991
+- Border Color          #28332D
+- Error Color           #FF6262
+- Warning Color         #FFB84D
+- Information Color     #60A5FA
+
+LIGHT THEME, IF SUPPORTED
+
+- Main Background       #F7FAF8
+- Card Background       #FFFFFF
+- Primary Green         #087A43
+- Primary Text          #101713
+- Secondary Text        #526259
+- Border Color          #DCE7E0
+
+Design guidelines:
+
+- Use black and dark charcoal as the main backgrounds.
+- Use neon green selectively for primary actions, active navigation, important icons, and selected states.
+- Use dark text on bright neon-green buttons.
+- Avoid excessive neon effects.
+- Avoid unnecessary glowing borders.
+- Avoid making every card green.
+- Use subtle gradients only where they improve visual hierarchy.
+- Maintain sufficient contrast between text and backgrounds.
+- Keep shadows soft and realistic.
+- Use consistent rounded corners.
+- Avoid excessive glassmorphism and transparency.
+- Ensure the design remains comfortable during extended use.
+
+If another color combination provides better readability and accessibility, improve the palette while maintaining the premium dark appearance.
+
+The final application should look like a professionally designed production-ready application.
+
+==================================================
+PHASE 3 — HOME PAGE REDESIGN
+==================================================
+
+The Home page currently feels overcrowded and contains too much information.
+
+Completely reorganize the Home page using a minimal, task-focused layout.
+
+REMOVE:
+
+- “Good Morning”
+- “Good Afternoon”
+- “Good Evening”
+- Unnecessary personalized greetings.
+- Long introductory paragraphs.
+- Repeated headings.
+- Duplicate features.
+- Unnecessary statistics.
+- Excessive cards.
+- Large decorative banners.
+- Unnecessary promotional sections.
+- Repeated navigation options.
+- Excessive photos and visual elements.
+
+Keep only the content that helps users complete their main tasks.
+
+RECOMMENDED HOME PAGE STRUCTURE
+
+1. TOP APP BAR
+
+- Access Path logo and application name on the left.
+- Notification icon on the right, if the feature exists.
+- User profile avatar on the right.
+- Proper safe-area spacing.
+- Clean and compact header.
+- No unnecessary greeting below the header.
+
+2. SEARCH AND LOCATION
+
+If supported by the existing application, provide:
+
+- Current location.
+- Search destination or place.
+- Location selection.
+- Clear search icon.
+- Relevant filters.
+- Accessible search suggestions.
+
+Use a clean search bar with appropriate spacing and visual feedback.
+
+3. PRIMARY FEATURE
+
+Display the application's most important functionality prominently.
+
+If Access Path uses maps and accessible navigation, prioritize:
+
+- Interactive map.
+- Find Accessible Route.
+- Search Nearby Places.
+- Current Location.
+- Route Preferences.
+- Start Navigation.
+
+Make the primary action immediately visible and easy to access.
+
+4. QUICK ACTIONS
+
+Display a maximum of three to four essential quick actions.
+
+For example:
+
+- Find Route.
+- Nearby Places.
+- Report Barrier.
+- Saved Places.
+
+Use consistent icons, equal spacing, balanced card sizes, and short labels.
+
+Only include actions relevant to existing functionality.
+
+5. PHOTO AND PLACE PREVIEW
+
+Show a limited number of meaningful photos on the Home page.
+
+Photos should improve the user's understanding of a location or accessibility condition.
+
+Examples may include:
+
+- Accessible entrances.
+- Wheelchair ramps.
+- Accessible pathways.
+- Elevators.
+- Accessible public facilities.
+- Nearby accessible locations.
+
+Display a maximum of two or three preview cards with a “View All” option.
+
+Do not display a large photo gallery directly on the Home page.
+
+Each preview can contain:
+
+- Location image.
+- Place name.
+- Distance, when available.
+- Accessibility information.
+- Relevant status indicator.
+- Save or bookmark action.
+
+Use real existing images wherever possible.
+
+Do not use unrelated stock photographs or present sample accessibility information as verified information.
+
+6. RECENT OR SAVED LOCATIONS
+
+Add a compact preview only if it provides genuine value.
+
+Avoid showing multiple sections containing similar information.
+
+7. BOTTOM NAVIGATION
+
+Keep navigation simple, consistent, and easy to access.
+
+The entire Home page should feel organized and comfortable, with a clear visual hierarchy and minimal scrolling.
+
+==================================================
+PHASE 4 — CREATE SEPARATE PAGES WHERE REQUIRED
+==================================================
+
+Move secondary information and detailed features away from the Home page.
+
+Create dedicated pages where they improve navigation and reduce clutter.
+
+Recommended application structure:
+
+1. Home
+2. Explore / Nearby Places
+3. Map / Navigation
+4. Saved Places
+5. Profile
+
+Additional pages can be accessed through relevant actions:
+
+- Login
+- Sign Up
+- Forgot Password
+- Place Details
+- Photo Gallery
+- Route Details
+- Accessibility Preferences
+- Report an Accessibility Issue
+- Report History
+- Notifications
+- Settings
+- Help and Support
+- Privacy Policy
+- About Access Path
+
+Use the existing features to determine which pages are necessary.
+
+Avoid creating empty or unnecessary pages.
+
+Every page must have:
+
+- A clear purpose.
+- A properly aligned header.
+- Consistent back navigation.
+- Correct margins and spacing.
+- A meaningful page title.
+- Clear primary and secondary actions.
+- Loading, empty, and error states.
+
+==================================================
+PHASE 5 — PHOTOS AND EXPLORE PAGE
+==================================================
+
+Create a dedicated Explore or Places page for viewing location photographs and detailed information.
+
+The page should include:
+
+- Search bar.
+- Category filters.
+- Accessibility filters.
+- Location-based results, if supported.
+- Grid and list layouts where useful.
+- High-quality image cards.
+- Place name.
+- Distance.
+- Accessibility features.
+- Save button.
+- View Details action.
+
+PHOTO GALLERY
+
+When a user selects a location, provide a dedicated gallery or image viewer.
+
+Include:
+
+- Full-screen image preview.
+- Swipe between images.
+- Pinch-to-zoom where supported.
+- Image descriptions.
+- Accessible close button.
+- Image count.
+- Loading placeholders.
+- Graceful fallback for unavailable images.
+
+IMAGE DESIGN
+
+- Maintain consistent aspect ratios.
+- Use appropriate image cropping.
+- Prevent stretched and distorted images.
+- Use optimized image formats where supported.
+- Load images efficiently.
+- Reserve image dimensions to prevent layout shifts.
+- Add meaningful alternative text.
+- Avoid placing important information directly over busy photographs.
+
+Photos must support the application's purpose and should never overwhelm the interface.
+
+==================================================
+PHASE 6 — LOGIN AND SIGN-UP SYSTEM
+==================================================
+
+Create a modern, professional, and fully functional authentication experience.
+
+A. LOGIN PAGE
+
+Include:
+
+- Access Path logo.
+- Application name.
+- Short and meaningful welcome message.
+- Email address field.
+- Password field.
+- Show and hide password option.
+- Forgot Password link.
+- Login button.
+- Sign Up link.
+- Google Sign-In, if supported by the existing backend.
+- Guest mode, only if appropriate for the application.
+
+Design requirements:
+
+- Black or dark charcoal background.
+- Neon-green primary button.
+- Clearly visible input labels.
+- Consistent field heights.
+- Proper keyboard behavior.
+- Clear validation messages.
+- Loading indicator during authentication.
+- Appropriate error feedback.
+- No unnecessary illustrations or lengthy text.
+
+B. SIGN-UP PAGE
+
+Include:
+
+- Full name.
+- Email address.
+- Password.
+- Confirm password.
+- Show and hide password.
+- Password requirements.
+- Terms and Privacy acknowledgement.
+- Create Account button.
+- Already have an account? Log In.
+
+C. FORGOT PASSWORD
+
+Implement a complete password recovery flow using the existing authentication provider.
+
+Include:
+
+- Email input.
+- Password reset request.
+- Confirmation message.
+- Resend option with appropriate cooldown.
+- Return to Login.
+
+D. AUTHENTICATION FUNCTIONALITY
+
+- Connect authentication screens to the actual backend.
+- Maintain authenticated sessions correctly.
+- Restore valid sessions when the application reopens.
+- Handle expired sessions gracefully.
+- Protect private screens and user information.
+- Prevent duplicate submissions.
+- Never store plaintext passwords.
+- Use secure session storage appropriate to the platform.
+- Avoid exposing credentials, tokens, or private configuration.
+- Do not create fake login functionality.
+
+If backend configuration is missing, clearly identify the missing dependency and implement the available integration correctly.
+
+==================================================
+PHASE 7 — PROFILE PAGE REDESIGN
+==================================================
+
+Redesign the Profile page with a clean and well-organized layout.
+
+1. PROFILE HEADER
+
+- Profile photograph or avatar.
+- User's full name.
+- Email address.
+- Edit Profile button.
+- Proper alignment and spacing.
+
+2. PERSONAL INFORMATION
+
+- Edit name.
+- Update profile photograph.
+- Update supported contact information.
+- Account settings.
+
+3. ACCESSIBILITY PREFERENCES
+
+Where relevant, include:
+
+- Preferred accessibility requirements.
+- Wheelchair-accessible routes.
+- Step-free navigation.
+- Avoid stairs.
+- Voice guidance.
+- Text size.
+- High-contrast mode.
+- Reduced-motion mode.
+
+Only collect personal accessibility information when necessary and with the user's consent.
+
+4. USER ACTIVITY
+
+Where supported, include:
+
+- Saved Places.
+- Recent Routes.
+- My Reports.
+- Contributions.
+- Uploaded Photos.
+
+5. APPLICATION SETTINGS
+
+- Appearance.
+- Dark and Light Mode.
+- Notifications.
+- Language.
+- Location permissions.
+- Privacy and Security.
+- Help and Support.
+- About Access Path.
+
+6. LOGOUT BUTTON
+
+Add a clearly visible Logout button at the bottom of the Profile page.
+
+The Logout button must:
+
+- Include a logout icon.
+- Use a subtle red accent.
+- Be separated from normal settings.
+- Display a confirmation dialog.
+- Provide Cancel and Log Out actions.
+- End the authenticated session correctly.
+- Clear sensitive local session information.
+- Clear user-specific cached information where appropriate.
+- Redirect the user to the Login page.
+- Prevent access to protected pages through the Back button.
+- Prevent another account from seeing the previous user's data.
+
+Confirmation dialog:
+
+Title — Log out of Access Path?
+Message — Are you sure you want to log out of your account?
+
+Buttons:
+
+- Cancel
+- Log Out
+
+Ensure logging out does not delete the user's account, saved places, reports, or permanently stored information.
+
+==================================================
+PHASE 8 — LAYOUT, GRID AND ALIGNMENT CORRECTION
+==================================================
+
+Review and correct the layout of every screen individually.
+
+Check alignment from all directions:
+
+- Top.
+- Bottom.
+- Left.
+- Right.
+- Horizontal center.
+- Vertical center.
+- Card alignment.
+- Icon alignment.
+- Text alignment.
+- Button alignment.
+- Image alignment.
+- Navigation alignment.
+
+Use a consistent 8-point spacing system.
+
+Recommended spacing:
+
+- Extra Small        4px
+- Small              8px
+- Medium             16px
+- Large              24px
+- Extra Large        32px
+- Section Spacing    40px
+
+Recommended horizontal padding:
+
+- Small Phones       16px
+- Standard Phones    20px
+- Large Phones       24px
+- Tablets            32px
+- Desktop            40–64px
+
+Use equivalent platform-native units where required.
+
+Correct the following issues throughout the application:
+
+- Unequal margins.
+- Content touching screen edges.
+- Excessive space above headings.
+- Unnecessary space below content.
+- Different card heights without purpose.
+- Inconsistent icon sizes.
+- Buttons with different heights.
+- Misaligned text and icons.
+- Unbalanced grids.
+- Text overflowing containers.
+- Content hidden behind navigation bars.
+- Content hidden by the keyboard.
+- Cards overlapping each other.
+- Unnecessary horizontal scrolling.
+- Incorrect safe-area handling.
+- Incorrect status bar spacing.
+
+Use flexible and content-aware layouts instead of unnecessary fixed dimensions.
+
+==================================================
+PHASE 9 — TYPOGRAPHY AND COMPONENT DESIGN
+==================================================
+
+Use a clean, modern, and readable typography system.
+
+Recommended fonts:
+
+- Inter
+- Manrope
+- Plus Jakarta Sans
+
+Choose one primary font family and maintain consistency.
+
+Recommended typography hierarchy:
+
+- Main Page Title       26–30px / Bold
+- Section Heading       20–22px / SemiBold
+- Card Heading          16–18px / SemiBold
+- Body Text             15–16px / Regular
+- Secondary Text        14px / Regular
+- Button Text           16px / SemiBold
+- Small Labels          12–14px / Medium
+
+Respect operating-system font scaling.
+
+COMPONENT DESIGN
+
+Buttons:
+
+- 48–56px standard height.
+- Consistent corner radius.
+- Clear primary and secondary variants.
+- Loading, disabled, pressed, and focus states.
+- Proper icon and label alignment.
+
+Cards:
+
+- 16–20px corner radius.
+- Balanced internal padding.
+- Subtle borders.
+- Minimal shadows.
+- Consistent content hierarchy.
+
+Input Fields:
+
+- 48–56px minimum height.
+- Clearly visible labels.
+- Appropriate keyboard type.
+- Green focus indicators.
+- Helpful validation messages.
+
+Icons:
+
+- Use one consistent icon library.
+- Prefer Lucide or an equivalent native icon set.
+- Maintain consistent stroke width.
+- Avoid mixing unrelated icon styles.
+- Avoid using emojis as interface icons.
+
+Create reusable components for buttons, cards, inputs, headers, dialogs, navigation, and loading states.
+
+==================================================
+PHASE 10 — NAVIGATION AND USER EXPERIENCE
+==================================================
+
+Improve navigation throughout the application.
+
+Recommended bottom navigation:
+
+- Home
+- Explore
+- Navigate
+- Saved
+- Profile
+
+Use a maximum of five primary navigation destinations.
+
+Navigation requirements:
+
+- Active icon with neon-green highlighting.
+- Inactive icons with muted colors.
+- Clear text labels.
+- Consistent icon sizing.
+- Comfortable touch targets.
+- Correct back-button behavior.
+- Preserve relevant scroll position.
+- Preserve relevant search and filter selections.
+- Prevent duplicate screen stacking.
+- Prevent accidental multiple navigation.
+- Ensure every navigation item opens the correct page.
+
+On larger tablets and desktop screens, use an adaptive navigation rail or sidebar where appropriate.
+
+All buttons should provide immediate visual feedback.
+
+Remove non-functional buttons, placeholder actions, and duplicate navigation paths.
+
+==================================================
+PHASE 11 — ACCESSIBILITY AND INCLUSIVE DESIGN
+==================================================
+
+Accessibility must be a core design requirement for Access Path.
+
+Implement and verify the following:
+
+- WCAG 2.2 AA accessibility principles where applicable.
+- Minimum 4.5:1 contrast for normal text.
+- Minimum 3:1 contrast for large text.
+- Sufficient contrast for interactive controls.
+- Minimum 48×48dp touch targets on Android.
+- Minimum 44×44pt touch targets on iOS.
+- Screen reader compatibility.
+- Meaningful accessibility labels.
+- Logical reading and focus order.
+- Keyboard navigation where supported.
+- Text resizing without layout breakage.
+- Support for high-contrast preferences.
+- Reduced-motion support.
+- Clear error messages.
+- Accessible modal dialogs.
+- Large and readable action buttons.
+
+Never communicate accessibility status through color alone.
+
+For example, use an icon and text together for:
+
+- Accessible.
+- Partially Accessible.
+- Inaccessible.
+- Accessibility Unknown.
+- Reported Barrier.
+
+If maps are used, provide accessible text-based alternatives for routes and location information.
+
+Clearly distinguish verified, community-reported, outdated, and unknown accessibility information.
+
+Do not describe an unverified route as guaranteed safe or accessible.
+
+==================================================
+PHASE 12 — RESPONSIVENESS FOR ALL DEVICES
+==================================================
+
+Make the entire application adaptive and fully responsive.
+
+Test the following screen widths and equivalent native device sizes:
+
+MOBILE PHONES
+
+- 320px
+- 360px
+- 375px
+- 390px
+- 393px
+- 412px
+- 430px
+- 480px
+
+TABLETS AND FOLDABLES
+
+- 600px
+- 720px
+- 768px
+- 820px
+- 1024px
+
+DESKTOP AND LARGE SCREENS, IF SUPPORTED
+
+- 1280px
+- 1366px
+- 1440px
+- 1536px
+- 1920px
+- 2560px
+
+Test:
+
+- Android devices.
+- iPhones, if supported.
+- Small-screen phones.
+- Large-screen phones.
+- Tablets.
+- Foldable devices.
+- Portrait orientation.
+- Landscape orientation.
+- Split-screen mode.
+- Devices with display cutouts.
+- Devices with gesture navigation.
+- Devices using large accessibility fonts.
+
+RESPONSIVE BEHAVIOR
+
+Mobile:
+
+- Single-column content.
+- Compact headers.
+- Appropriate bottom navigation.
+- Comfortable touch interactions.
+
+Tablet:
+
+- Adaptive two-column layouts.
+- Better utilization of available screen space.
+- Larger map and image previews.
+- Navigation rail where appropriate.
+
+Desktop:
+
+- Centered content with appropriate maximum width.
+- Sidebar navigation where appropriate.
+- Multi-column layouts.
+- Balanced whitespace.
+- Avoid excessively stretched cards.
+
+Do not simply enlarge the mobile interface on larger screens.
+
+==================================================
+PHASE 13 — MICRO-INTERACTIONS AND ANIMATIONS
+==================================================
+
+Add subtle, smooth, and purposeful interactions.
+
+Include:
+
+- Button press feedback.
+- Smooth page transitions.
+- Card selection feedback.
+- Navigation selection animation.
+- Search focus animation.
+- Bottom sheet transitions.
+- Image loading transitions.
+- Skeleton loading components.
+- Save and bookmark feedback.
+- Success and error messages.
+- Smooth expandable sections.
+
+Recommended animation duration:
+
+- Small interactions      100–180ms
+- Page transitions        200–300ms
+- Modal transitions       200–250ms
+
+Avoid:
+
+- Excessive bouncing.
+- Heavy neon animations.
+- Unnecessary rotating elements.
+- Distracting background effects.
+- Long opening animations.
+- Artificial loading delays.
+- Animations that block user interaction.
+
+Respect reduced-motion settings and ensure the application performs smoothly on lower-end devices.
+
+==================================================
+PHASE 14 — PERFORMANCE AND FUNCTIONAL IMPROVEMENTS
+==================================================
+
+Optimize the entire application for speed, stability, and reliability.
+
+- Reduce initial application loading time.
+- Optimize images and photographs.
+- Cache reusable assets appropriately.
+- Avoid unnecessary API requests.
+- Prevent duplicate network calls.
+- Optimize map rendering if applicable.
+- Reduce unnecessary component re-renders.
+- Use lazy loading where beneficial.
+- Optimize long lists with virtualization.
+- Remove unused imports and dependencies.
+- Prevent memory leaks.
+- Dispose of unused listeners and controllers.
+- Avoid blocking the main UI thread.
+- Handle slow internet connections.
+- Handle unavailable location services.
+- Handle denied permissions.
+- Provide retry options.
+- Implement meaningful offline states.
+- Prevent crashes during navigation.
+- Preserve user input during recoverable errors.
+
+Ensure every existing feature continues working after the redesign.
+
+==================================================
+PHASE 15 — ADDITIONAL UX IMPROVEMENTS
+==================================================
+
+Analyze the application and introduce useful improvements where they fit the existing product.
+
+Consider:
+
+- Recent searches.
+- Clear search history.
+- Saved accessibility preferences.
+- Favorite locations.
+- Accessible route filters.
+- One-tap current location.
+- Photo-based accessibility reports.
+- Last-updated information for locations.
+- Community-reported accessibility conditions.
+- Alternative route suggestions.
+- List view as an alternative to map view.
+- Clear permission explanations.
+- Contextual empty states.
+- Undo actions where appropriate.
+
+Prioritize features that solve real user problems.
+
+Avoid adding features simply to fill empty space.
+
+Keep the Home page clean even when introducing additional functionality.
+
+==================================================
+PHASE 16 — FINAL TESTING AND QUALITY ASSURANCE
+==================================================
+
+After completing development, perform a complete application audit.
+
+UI/UX CHECKLIST
+
+[ ] Home page is clean and organized.
+[ ] Good Morning/Evening greetings are removed.
+[ ] Photos are displayed appropriately.
+[ ] Secondary content has dedicated pages.
+[ ] Black and neon-green theme is consistent.
+[ ] Typography is consistent.
+[ ] All margins and padding are correct.
+[ ] All cards are properly aligned.
+[ ] All icons are consistent.
+[ ] No overlapping components.
+[ ] No text clipping or overflow.
+[ ] No unnecessary empty spaces.
+[ ] No content hidden behind navigation.
+[ ] All screens follow the same design system.
+
+AUTHENTICATION CHECKLIST
+
+[ ] Login works correctly.
+[ ] Sign Up works correctly.
+[ ] Forgot Password works correctly.
+[ ] Session persistence works correctly.
+[ ] Profile information loads correctly.
+[ ] Edit Profile works correctly.
+[ ] Logout button is visible in Profile.
+[ ] Logout confirmation works.
+[ ] Logout clears sensitive session information.
+[ ] Protected screens remain protected after logout.
+
+FUNCTIONAL CHECKLIST
+
+[ ] Every button works.
+[ ] Every navigation item works.
+[ ] Back navigation works correctly.
+[ ] Search and filters work.
+[ ] Images load correctly.
+[ ] Maps and routes work where applicable.
+[ ] Saved information persists.
+[ ] API connections remain functional.
+[ ] Loading states are implemented.
+[ ] Empty states are implemented.
+[ ] Error states are implemented.
+[ ] Permission handling works correctly.
+
+RESPONSIVENESS CHECKLIST
+
+[ ] Small phones.
+[ ] Standard phones.
+[ ] Large phones.
+[ ] Tablets.
+[ ] Foldable screens where supported.
+[ ] Desktop where supported.
+[ ] Portrait orientation.
+[ ] Landscape orientation.
+[ ] Large text settings.
+[ ] Screen reader navigation.
+[ ] Keyboard visibility.
+[ ] Safe-area handling.
+
+TECHNICAL CHECKLIST
+
+[ ] No build errors.
+[ ] No unresolved runtime errors.
+[ ] No unnecessary console warnings.
+[ ] No broken imports.
+[ ] No exposed private credentials.
+[ ] No unnecessary duplicate code.
+[ ] No major performance regressions.
+[ ] Existing functionality is preserved.
+[ ] Existing automated tests pass.
+[ ] Production build completes successfully.
+
+==================================================
+FINAL DELIVERY REQUIREMENTS
+==================================================
+
+After implementing all improvements:
+
+1. Provide a summary of the original UI/UX problems.
+2. Explain which problems were fixed.
+3. List all redesigned pages.
+4. List all newly created pages.
+5. Explain which sections were removed from Home.
+6. Explain where secondary content was moved.
+7. Provide the final color palette and typography system.
+8. List authentication and logout improvements.
+9. Provide responsive testing results.
+10. Provide accessibility testing results.
+11. Provide performance improvements with measured results where available.
+12. Provide screenshots of the redesigned screens where possible.
+13. List any remaining issues or missing backend dependencies.
+14. Update the README if setup or configuration has changed.
+15. Clearly distinguish completed testing from unverified testing.
+
+IMPORTANT FINAL INSTRUCTIONS
+
+- Work within the existing technology stack.
+- Do not change frameworks unnecessarily.
+- Do not remove important working functionality.
+- Do not introduce mock authentication.
+- Do not use fake accessibility information.
+- Do not overcrowd the Home page.
+- Do not make every element neon green.
+- Do not use excessive gradients or animations.
+- Do not leave incomplete pages or placeholder buttons.
+- Do not stop after redesigning only the Home page.
+- Apply improvements consistently across the entire application.
+- Independently identify and fix additional UI/UX issues within scope.
+- Run the application and verify the changes using available tools.
+- Do not claim that tests passed unless they were actually performed.
+
+The final Access Path application should feel premium, minimal,
+modern, accessible, responsive, reliable, and ready for real users.

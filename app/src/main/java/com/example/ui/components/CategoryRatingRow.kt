@@ -1,17 +1,19 @@
 package com.example.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
@@ -33,8 +35,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.model.AccessibilityCategory
+import com.example.ui.theme.AppMotion
+import com.example.ui.theme.AppSpacing
+import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.ScoreChallenging
 import com.example.ui.theme.ScoreExcellent
 import com.example.ui.theme.ScoreGood
@@ -47,8 +51,13 @@ fun CategoryScoreBar(
     score: Float,
     modifier: Modifier = Modifier
 ) {
+    val reducedMotion = LocalReducedMotion.current
     val progress = (score / 5.0f).coerceIn(0f, 1f)
-    val animatedProgress by animateFloatAsState(targetValue = progress, label = "progress")
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress,
+        animationSpec = if (reducedMotion) snap() else AppMotion.standardTween(false),
+        label = "progress"
+    )
 
     val barColor = when {
         score >= 4.5f -> ScoreExcellent
@@ -71,8 +80,9 @@ fun CategoryScoreBar(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
             ) {
                 Icon(
                     imageVector = category.icon,
@@ -87,22 +97,12 @@ fun CategoryScoreBar(
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = String.format(Locale.US, "%.1f", score),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "/ 5",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                text = "${String.format(Locale.US, "%.1f", score)} / 5",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
         }
 
         Spacer(modifier = Modifier.height(6.dp))
@@ -119,6 +119,7 @@ fun CategoryScoreBar(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InteractiveCategoryRatingInput(
     category: AccessibilityCategory,
@@ -127,46 +128,46 @@ fun InteractiveCategoryRatingInput(
     modifier: Modifier = Modifier
 ) {
     val ratingDescription = when (currentRating) {
-        5 -> "Exceptional • Fully Barrier-Free"
+        5 -> "Exceptional • Barrier-Free"
         4 -> "Good • Minor Accommodation Needed"
         3 -> "Moderate • Partial Accessibility"
         2 -> "Challenging • Noticeable Obstacles"
-        1 -> "Poor • Inaccessible / Severe Barriers"
+        1 -> "Poor • Severe Barriers"
         else -> "Tap a star to rate"
     }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("interactive_rating_${category.id}")
+            .testTag("interactive_rating_${category.id}"),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.Center
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
+                modifier = Modifier.padding(vertical = 4.dp)
             ) {
                 Icon(
                     imageVector = category.icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(20.dp)
                 )
                 Text(
                     text = category.title,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
 
-            // Star selectors
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 for (star in 1..5) {
                     val isSelected = star <= currentRating
@@ -177,22 +178,20 @@ fun InteractiveCategoryRatingInput(
                         contentDescription = "Rate $star stars for ${category.title}",
                         tint = if (isSelected) Color(0xFFEAB308) else MaterialTheme.colorScheme.outline,
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(6.dp))
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(8.dp))
                             .clickable(
                                 interactionSource = interactionSource,
                                 indication = ripple(bounded = true, radius = 20.dp)
                             ) {
                                 onRatingChanged(star)
                             }
-                            .padding(2.dp)
+                            .padding(6.dp)
                             .testTag("star_${category.id}_$star")
                     )
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(2.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),

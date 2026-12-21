@@ -1,162 +1,584 @@
 package com.example.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.AccessPathRepository
+import com.example.data.AskAccessPathResult
+import com.example.data.GeminiAiService
 import com.example.data.UserProfileRepository
+import com.example.data.local.AccessPathDatabase
+import com.example.data.remote.FirestoreSyncRepository
 import com.example.model.AccessibilityCategory
+import com.example.model.AccessibilityPassport
 import com.example.model.AccessibilityProfile
+import com.example.model.AppCity
+import com.example.model.BarrierSeverity
+import com.example.model.JourneyStageType
+import com.example.model.PassportProfile
 import com.example.model.PlaceWithStats
+import com.example.model.PrivacyPreferences
+import com.example.model.RequirementKey
+import com.example.model.SuitabilityStatus
+import com.example.model.SupportedCities
 import com.example.model.UserProfile
+import com.example.model.VenueCategoryFilter
+import com.example.model.VisitChecklistItem
+import com.example.security.SecureVault
+import com.example.ui.auth.AuthEntryDestination
+import com.example.ui.auth.AuthRepository
+import com.example.ui.auth.AuthSessionState
+import com.example.ui.auth.StartupAuthState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 
-enum class AppScreen {
-    DIRECTORY,
-    MAP,
-    PROFILE,
-    PLACE_DETAIL
+enum class PrimaryTab(val route: String, val label: String) {
+    HOME("home", "Home"),
+    EXPLORE("explore", "Explore"),
+    MAP("map", "Navigate"),
+    SAVED("saved", "Saved"),
+    PROFILE("profile", "Profile")
+}
+
+enum class SortOption(val label: String) {
+    RECOMMENDED("Recommended"),
+    HIGHEST_RATED("Highest Rated"),
+    MOST_REVIEWED("Most Reviewed"),
+    NAME_AZ("Name (A–Z)")
 }
 
 class AccessPathViewModel(
     private val repository: AccessPathRepository = AccessPathRepository(),
-    private val profileRepository: UserProfileRepository = UserProfileRepository()
+    private val profileRepository: UserProfileRepository = UserProfileRepository(),
+    private val secureVault: SecureVault? = null,
+    private val authRepository: AuthRepository? = null
 ) : ViewModel() {
 
-    private val _currentScreen = MutableStateFlow(AppScreen.DIRECTORY)
-    val currentScreen: StateFlow<AppScreen> = _currentScreen.asStateFlow()
+    private val _selectedCity = MutableStateFlow(
+        SupportedCities.byId(
+            secureVault?.getString(SecureVault.KEY_SELECTED_CITY, SupportedCities.SAN_FRANCISCO.id)
+        )
+    )
+    val selectedCity: StateFlow<AppCity> = _selectedCity.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
+    private val _recentSearches = MutableStateFlow(loadRecentSearches())
+    val recentSearches: StateFlow<List<String>> = _recentSearches.asStateFlow()
+
+    private val _selectedVenueCategory = MutableStateFlow(VenueCategoryFilter.ALL)
+    val selectedVenueCategory: StateFlow<VenueCategoryFilter> = _selectedVenueCategory.asStateFlow()
+
     private val _selectedCategories = MutableStateFlow<Set<AccessibilityCategory>>(emptySet())
     val selectedCategories: StateFlow<Set<AccessibilityCategory>> = _selectedCategories.asStateFlow()
 
-    private val _selectedPlaceId = MutableStateFlow<String?>(null)
-    val selectedPlaceId: StateFlow<String?> = _selectedPlaceId.asStateFlow()
+    private val _sortOption = MutableStateFlow(SortOption.RECOMMENDED)
+    val sortOption: StateFlow<SortOption> = _sortOption.asStateFlow()
 
+    private val _onlySuitableFilter = MutableStateFlow(false)
+    val onlySuitableFilter: StateFlow<Boolean> = _onlySuitableFilter.asStateFlow()
+
+    private val _userCoordinates = MutableStateFlow<Pair<Double, Double>?>(null)
+    val userCoordinates: StateFlow<Pair<Double, Double>?> = _userCoordinates.asStateFlow()
+
+    // Map camera & selection state preserved across tabs and detail navigation
+    private val _mapSelectedPlaceId = MutableStateFlow<String?>(null)
+    val mapSelectedPlaceId: StateFlow<String?> = _mapSelectedPlaceId.asStateFlow()
+
+    private val _mapZoom = MutableStateFlow(1.0f)
+    val mapZoom: StateFlow<Float> = _mapZoom.asStateFlow()
+
+    private val _mapPanX = MutableStateFlow(0f)
+    val mapPanX: StateFlow<Float> = _mapPanX.asStateFlow()
+
+    private val _mapPanY = MutableStateFlow(0f)
+    val mapPanY: StateFlow<Float> = _mapPanY.asStateFlow()
+
+    private val _isMapFullscreen = MutableStateFlow(false)
+    val isMapFullscreen: StateFlow<Boolean> = _isMapFullscreen.asStateFlow()
+
+    // Home scroll state preservation
+    private val _exploreFirstVisibleIndex = MutableStateFlow(0)
+    val exploreFirstVisibleIndex: StateFlow<Int> = _exploreFirstVisibleIndex.asStateFlow()
+
+    // Recently viewed venues
+    private val _recentlyViewedPlaceIds = MutableStateFlow<List<String>>(emptyList())
+    val recentlyViewedPlaceIds: StateFlow<List<String>> = _recentlyViewedPlaceIds.asStateFlow()
+
+    // AI Summary state & active request cancellation
     private val _isAiLoading = MutableStateFlow(false)
     val isAiLoading: StateFlow<Boolean> = _isAiLoading.asStateFlow()
 
     private val _aiErrorMessage = MutableStateFlow<String?>(null)
     val aiErrorMessage: StateFlow<String?> = _aiErrorMessage.asStateFlow()
 
-    // Map vs List view mode
-    private val _isMapView = MutableStateFlow(false)
-    val isMapView: StateFlow<Boolean> = _isMapView.asStateFlow()
+    private var aiSummaryJob: Job? = null
 
-    // Personalized Accessibility Profile
-    private val _selectedProfile = MutableStateFlow(AccessibilityProfile.GENERAL)
-    val selectedProfile: StateFlow<AccessibilityProfile> = _selectedProfile.asStateFlow()
+    // Ask AccessPath assistant state
+    private val _askQueryResult = MutableStateFlow<AskAccessPathResult?>(null)
+    val askQueryResult: StateFlow<AskAccessPathResult?> = _askQueryResult.asStateFlow()
 
-    // Persistent User Profile
+    private val _isAskLoading = MutableStateFlow(false)
+    val isAskLoading: StateFlow<Boolean> = _isAskLoading.asStateFlow()
+
+    // Duplicate-submission guards
+    private val _isSubmittingPlace = MutableStateFlow(false)
+    val isSubmittingPlace: StateFlow<Boolean> = _isSubmittingPlace.asStateFlow()
+
+    private val _isSubmittingReview = MutableStateFlow(false)
+    val isSubmittingReview: StateFlow<Boolean> = _isSubmittingReview.asStateFlow()
+
+    private val _isSubmittingBarrier = MutableStateFlow(false)
+    val isSubmittingBarrier: StateFlow<Boolean> = _isSubmittingBarrier.asStateFlow()
+
+    // Saved venues comparison list (max 3 venues)
+    private val _comparedPlaceIds = MutableStateFlow<List<String>>(emptyList())
+    val comparedPlaceIds: StateFlow<List<String>> = _comparedPlaceIds.asStateFlow()
+
+    private val _transientNotice = MutableStateFlow<String?>(null)
+    val transientNotice: StateFlow<String?> = _transientNotice.asStateFlow()
+
+    // Auth flows (fallback gracefully to guest/main when authRepository is null in isolated unit tests)
+    val authSession: StateFlow<AuthSessionState> = authRepository?.sessionState
+        ?: MutableStateFlow(AuthSessionState.Guest)
+
+    val entryDestination: StateFlow<AuthEntryDestination> = authRepository?.entryDestination
+        ?: MutableStateFlow(AuthEntryDestination.MAIN_APP)
+
+    val isAuthBusy: StateFlow<Boolean> = authRepository?.isBusy
+        ?: MutableStateFlow(false)
+
+    val authMessage: StateFlow<String?> = authRepository?.authMessage
+        ?: MutableStateFlow(null)
+
+    val startupAuthState: StateFlow<StartupAuthState> = authRepository?.startupState
+        ?: MutableStateFlow(StartupAuthState.Ready(isAuthenticated = false))
+
+    val isFirebaseAuthAvailable: Boolean
+        get() = authRepository?.isFirebaseAuthAvailable ?: false
+
+    val isGoogleSignInAvailable: Boolean
+        get() = authRepository?.isGoogleSignInAvailable ?: false
+
+    // Accessibility Passport & User Profile
+    val accessibilityPassport: StateFlow<AccessibilityPassport> = profileRepository.accessibilityPassport
     val userProfile: StateFlow<UserProfile> = profileRepository.userProfile
 
-    val allPlaces: StateFlow<List<PlaceWithStats>> = repository.allPlacesWithStats
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val activePassportProfile: StateFlow<PassportProfile> = accessibilityPassport
+        .map { it.effectiveProfile() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, accessibilityPassport.value.effectiveProfile())
+
+    val selectedProfile: StateFlow<AccessibilityProfile> = activePassportProfile
+        .map { it.baseProfile }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AccessibilityProfile.WHEELCHAIR)
+
+    val allPlaces: StateFlow<List<PlaceWithStats>> = repository
+        .observeAllPlacesWithStats(activePassportProfile)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val cityPlaces: StateFlow<List<PlaceWithStats>> = combine(
+        allPlaces,
+        _selectedCity
+    ) { places, city ->
+        places.filter { it.place.cityId == city.id }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val filteredPlaces: StateFlow<List<PlaceWithStats>> = combine(
-        allPlaces,
+        cityPlaces,
         _searchQuery,
-        _selectedCategories
-    ) { places, query, tags ->
-        places.filter { item ->
+        _selectedCategories,
+        _selectedVenueCategory,
+        _sortOption,
+        _onlySuitableFilter,
+        selectedProfile
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val places = values[0] as List<PlaceWithStats>
+        val query = values[1] as String
+        @Suppress("UNCHECKED_CAST")
+        val tags = values[2] as Set<AccessibilityCategory>
+        val venueCategory = values[3] as VenueCategoryFilter
+        val sort = values[4] as SortOption
+        val onlySuitable = values[5] as Boolean
+        val profile = values[6] as AccessibilityProfile
+
+        val filtered = places.filter { item ->
             val place = item.place
             val matchesQuery = query.isBlank() ||
-                    place.name.contains(query, ignoreCase = true) ||
-                    place.category.contains(query, ignoreCase = true) ||
-                    place.address.contains(query, ignoreCase = true) ||
-                    place.neighborhood.contains(query, ignoreCase = true)
+                place.name.contains(query, ignoreCase = true) ||
+                place.category.contains(query, ignoreCase = true) ||
+                place.address.contains(query, ignoreCase = true) ||
+                place.neighborhood.contains(query, ignoreCase = true) ||
+                place.amenityDetails.any { it.contains(query, ignoreCase = true) }
 
             val matchesTags = tags.isEmpty() || tags.all { requiredTag ->
                 place.supportedTags.contains(requiredTag)
             }
 
-            matchesQuery && matchesTags
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+            val matchesVenueCategory = venueCategory.matchesPlace(place)
 
-    val selectedPlaceDetail: StateFlow<PlaceWithStats?> = combine(
+            val matchesSuitability = !onlySuitable ||
+                item.canIVisit?.status == SuitabilityStatus.SUITABLE
+
+            matchesQuery && matchesTags && matchesVenueCategory && matchesSuitability
+        }
+
+        when (sort) {
+            SortOption.RECOMMENDED -> filtered.sortedByDescending { item ->
+                val suitBonus = when (item.canIVisit?.status) {
+                    SuitabilityStatus.SUITABLE -> 2.0f
+                    SuitabilityStatus.PARTIALLY_SUITABLE -> 0.5f
+                    SuitabilityStatus.INSUFFICIENT_INFO -> 0f
+                    SuitabilityStatus.DOES_NOT_MEET_ESSENTIALS -> -3.0f
+                    null -> 0f
+                }
+                item.personalizedScore(profile) + suitBonus
+            }
+            SortOption.HIGHEST_RATED -> filtered.sortedByDescending { it.personalizedScore(profile) }
+            SortOption.MOST_REVIEWED -> filtered.sortedByDescending { it.reviewCount }
+            SortOption.NAME_AZ -> filtered.sortedBy { it.place.name }
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val savedPlaces: StateFlow<List<PlaceWithStats>> = allPlaces
+        .map { list -> list.filter { it.place.isBookmarked || it.visitPlan != null } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val comparedPlaces: StateFlow<List<PlaceWithStats>> = combine(
         allPlaces,
-        _selectedPlaceId
-    ) { places, id ->
-        if (id == null) null else places.find { it.place.id == id }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+        _comparedPlaceIds
+    ) { places, ids ->
+        ids.mapNotNull { id -> places.find { it.place.id == id } }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    fun navigateTo(screen: AppScreen) {
-        if (screen == AppScreen.MAP) {
-            _isMapView.value = true
-        } else if (screen == AppScreen.DIRECTORY) {
-            _isMapView.value = false
+    val recentlyViewedPlaces: StateFlow<List<PlaceWithStats>> = combine(
+        allPlaces,
+        _recentlyViewedPlaceIds
+    ) { places, ids ->
+        ids.mapNotNull { id -> places.find { it.place.id == id } }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    init {
+        viewModelScope.launch {
+            allPlaces.collect { list ->
+                profileRepository.updateSavedPlacesCount(list.count { it.place.isBookmarked })
+            }
         }
-        if (screen != AppScreen.PLACE_DETAIL) {
-            _selectedPlaceId.value = null
+        if (authRepository != null) {
+            viewModelScope.launch {
+                authRepository.sessionState.collect { session ->
+                    when (session) {
+                        is AuthSessionState.Authenticated -> {
+                            repository.bindAuthenticatedUser(session.uid)
+                            profileRepository.bindAuthenticatedUser(
+                                uid = session.uid,
+                                displayName = session.displayName,
+                                email = session.email,
+                                isVerified = session.isEmailVerified
+                            )
+                        }
+                        AuthSessionState.Guest -> {
+                            repository.bindAuthenticatedUser(null)
+                            profileRepository.bindAuthenticatedUser(null, null, null, false)
+                        }
+                    }
+                }
+            }
         }
-        _currentScreen.value = screen
+        repository.expireStaleBarriers()
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        authRepository?.cleanup()
+    }
+
+    fun selectCity(cityId: String) {
+        val nextCity = SupportedCities.byId(cityId)
+        if (_selectedCity.value.id == nextCity.id) return
+        _selectedCity.value = nextCity
+        secureVault?.putString(SecureVault.KEY_SELECTED_CITY, nextCity.id)
+        _mapSelectedPlaceId.value = null
+        _mapZoom.value = 1.0f
+        _mapPanX.value = 0f
+        _mapPanY.value = 0f
+        _exploreFirstVisibleIndex.value = 0
+        _askQueryResult.value = null
+    }
+
+    fun updateUserCoordinates(lat: Double, lng: Double) {
+        if (lat.isFinite() && lng.isFinite() && lat in -90.0..90.0 && lng in -180.0..180.0) {
+            _userCoordinates.value = lat to lng
+        }
+    }
+
+    fun distanceLabel(placeStats: PlaceWithStats): String? {
+        val p = placeStats.place
+        val coords = _userCoordinates.value
+        val minimize = accessibilityPassport.value.privacy.minimizeLocationCollection
+        val (refLat, refLng) = if (coords != null && !minimize) {
+            coords
+        } else {
+            val city = SupportedCities.byId(p.cityId)
+            city.centerLat to city.centerLng
+        }
+        val km = SupportedCities.haversineKm(refLat, refLng, p.lat, p.lng)
+        return SupportedCities.formatDistance(km)
+    }
+
+    fun markPlaceViewed(placeId: String) {
+        val current = _recentlyViewedPlaceIds.value.filterNot { it == placeId }
+        _recentlyViewedPlaceIds.value = (listOf(placeId) + current).take(6)
+    }
+
+    fun observePlaceDetail(placeId: String): StateFlow<PlaceWithStats?> {
+        return allPlaces.map { list -> list.find { it.place.id == placeId } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     }
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
     }
 
+    fun recordRecentSearch(rawQuery: String) {
+        val clean = rawQuery.trim()
+        if (clean.length < 2) return
+        val next = (listOf(clean) + _recentSearches.value.filterNot {
+            it.equals(clean, ignoreCase = true)
+        }).take(6)
+        _recentSearches.value = next
+        persistRecentSearches(next)
+    }
+
+    fun removeRecentSearch(query: String) {
+        val next = _recentSearches.value.filterNot { it == query }
+        _recentSearches.value = next
+        persistRecentSearches(next)
+    }
+
+    fun clearRecentSearches() {
+        _recentSearches.value = emptyList()
+        persistRecentSearches(emptyList())
+    }
+
+    private fun loadRecentSearches(): List<String> {
+        val raw = secureVault?.getString(SecureVault.KEY_RECENT_SEARCHES, "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    arr.optString(i).takeIf { it.isNotBlank() }?.let { add(it) }
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun persistRecentSearches(items: List<String>) {
+        val arr = JSONArray().apply { items.forEach { put(it) } }
+        secureVault?.putString(SecureVault.KEY_RECENT_SEARCHES, arr.toString())
+    }
+
+    fun setVenueCategory(filter: VenueCategoryFilter) {
+        _selectedVenueCategory.value = filter
+    }
+
     fun toggleCategory(category: AccessibilityCategory) {
         val current = _selectedCategories.value
-        _selectedCategories.value = if (current.contains(category)) {
-            current - category
-        } else {
-            current + category
-        }
+        _selectedCategories.value = if (current.contains(category)) current - category else current + category
+    }
+
+    fun setSortOption(option: SortOption) {
+        _sortOption.value = option
+    }
+
+    fun setOnlySuitableFilter(enabled: Boolean) {
+        _onlySuitableFilter.value = enabled
     }
 
     fun clearFilters() {
         _selectedCategories.value = emptySet()
+        _selectedVenueCategory.value = VenueCategoryFilter.ALL
+        _onlySuitableFilter.value = false
     }
 
-    fun selectPlace(placeId: String?) {
-        _selectedPlaceId.value = placeId
-        _aiErrorMessage.value = null
-        if (placeId != null) {
-            _currentScreen.value = AppScreen.PLACE_DETAIL
-        } else {
-            _currentScreen.value = if (_isMapView.value) AppScreen.MAP else AppScreen.DIRECTORY
-        }
+    fun updateExploreScrollIndex(index: Int) {
+        _exploreFirstVisibleIndex.value = index
     }
 
     fun toggleBookmark(placeId: String) {
         repository.toggleBookmark(placeId)
-        val bookmarkedCount = allPlaces.value.count { it.place.isBookmarked }
-        profileRepository.updateSavedPlacesCount(bookmarkedCount)
+    }
+
+    fun toggleComparePlace(placeId: String) {
+        val current = _comparedPlaceIds.value
+        if (current.contains(placeId)) {
+            _comparedPlaceIds.value = current - placeId
+        } else if (current.size >= 3) {
+            _transientNotice.value = "You can compare up to 3 venues at a time. Remove one first."
+        } else {
+            _comparedPlaceIds.value = current + placeId
+        }
+    }
+
+    fun removeComparePlace(placeId: String) {
+        _comparedPlaceIds.value = _comparedPlaceIds.value - placeId
+    }
+
+    fun clearComparePlaces() {
+        _comparedPlaceIds.value = emptyList()
+    }
+
+    fun clearTransientNotice() {
+        _transientNotice.value = null
     }
 
     fun toggleHelpfulReview(reviewId: String) {
         repository.toggleHelpfulReview(reviewId)
     }
 
-    fun setMapView(isMap: Boolean) {
-        _isMapView.value = isMap
-        _currentScreen.value = if (isMap) AppScreen.MAP else AppScreen.DIRECTORY
+    fun selectMapPlace(placeId: String?) {
+        _mapSelectedPlaceId.value = placeId
+    }
+
+    fun updateMapCamera(zoom: Float, panX: Float, panY: Float) {
+        _mapZoom.value = zoom.coerceIn(1.0f, 3.6f)
+        _mapPanX.value = panX
+        _mapPanY.value = panY
+    }
+
+    fun setMapFullscreen(fullscreen: Boolean) {
+        _isMapFullscreen.value = fullscreen
+    }
+
+    fun focusPlaceOnMap(placeId: String) {
+        allPlaces.value.find { it.place.id == placeId }?.let { target ->
+            if (_selectedCity.value.id != target.place.cityId) {
+                _selectedCity.value = SupportedCities.byId(target.place.cityId)
+            }
+        }
+        _mapSelectedPlaceId.value = placeId
+        _mapZoom.value = 1.85f
+        _mapPanX.value = 0f
+        _mapPanY.value = 0f
     }
 
     fun setSelectedProfile(profile: AccessibilityProfile) {
-        _selectedProfile.value = profile
+        profileRepository.selectBaseAccessibilityProfile(profile)
+        repository.invalidateAllAiSummaries()
     }
 
-    fun generateAiSummary(placeId: String) {
+    fun selectPassportProfile(profileId: String) {
+        profileRepository.selectPassportProfile(profileId)
+        repository.invalidateAllAiSummaries()
+    }
+
+    fun setFamilyMode(enabled: Boolean, companionIds: Set<String>) {
+        profileRepository.setFamilyMode(enabled, companionIds)
+        repository.invalidateAllAiSummaries()
+        _transientNotice.value = if (enabled) {
+            "Family Mode updated across selected companion profiles."
+        } else {
+            "Switched back to single primary profile."
+        }
+    }
+
+    fun createPassportProfile(
+        name: String,
+        baseProfile: AccessibilityProfile,
+        essentialRequirements: Set<RequirementKey>,
+        preferredRequirements: Set<RequirementKey>
+    ) {
+        profileRepository.createPassportProfile(
+            name = name,
+            baseProfile = baseProfile,
+            essentialRequirements = essentialRequirements,
+            preferredRequirements = preferredRequirements
+        )
+        repository.invalidateAllAiSummaries()
+        _transientNotice.value = "Accessibility preferences profile saved."
+    }
+
+    fun updatePassportRequirements(
+        profileId: String,
+        essentialRequirements: Set<RequirementKey>,
+        preferredRequirements: Set<RequirementKey>
+    ) {
+        profileRepository.updatePassportRequirements(profileId, essentialRequirements, preferredRequirements)
+        repository.invalidateAllAiSummaries()
+    }
+
+    fun updatePrivacyPreferences(privacy: PrivacyPreferences) {
+        profileRepository.updatePrivacyPreferences(privacy)
+        _transientNotice.value = "Privacy settings updated."
+    }
+
+    fun submitAskQuery(query: String) {
+        if (_isAskLoading.value) return
         viewModelScope.launch {
+            _isAskLoading.value = true
+            try {
+                _askQueryResult.value = repository.askAccessibilityAssistant(
+                    query = query,
+                    cityPlaces = cityPlaces.value,
+                    activeProfile = activePassportProfile.value,
+                    cityName = _selectedCity.value.displayName
+                )
+            } finally {
+                _isAskLoading.value = false
+            }
+        }
+    }
+
+    fun clearAskResult() {
+        _askQueryResult.value = null
+    }
+
+    fun generateAiSummary(placeId: String, forceRefresh: Boolean = false) {
+        aiSummaryJob?.cancel()
+        aiSummaryJob = viewModelScope.launch {
             _isAiLoading.value = true
             _aiErrorMessage.value = null
             try {
-                repository.generateOrGetAiSummary(placeId)
+                repository.generateOrGetAiSummary(
+                    placeId = placeId,
+                    passportProfile = activePassportProfile.value,
+                    forceRefresh = forceRefresh
+                )
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
-                _aiErrorMessage.value = "AI summary generation could not be completed: ${e.localizedMessage ?: "Network or service limitation"}. You can retry or rely on community audit scores."
+                _aiErrorMessage.value =
+                    "Summary generation could not be completed (${e.javaClass.simpleName}). You can retry or rely on verified venue stage data."
             } finally {
                 _isAiLoading.value = false
             }
+        }
+    }
+
+    fun clearAiError() {
+        _aiErrorMessage.value = null
+    }
+
+    fun submitQuickStepCheck(placeId: String, hasStepsAtEntrance: Boolean?) {
+        repository.submitQuickStepCheck(placeId, hasStepsAtEntrance)
+        _transientNotice.value = when (hasStepsAtEntrance) {
+            false -> "Thanks! Confirmed step-free entrance check."
+            true -> "Thanks! Entrance steps noted for other visitors."
+            null -> "Entrance check saved as unsure."
         }
     }
 
@@ -171,19 +593,31 @@ class AccessPathViewModel(
         wayfindingRating: Int,
         comment: String
     ) {
+        if (_isSubmittingReview.value) return
         viewModelScope.launch {
-            repository.addReview(
-                placeId = placeId,
-                authorName = authorName,
-                authorRole = authorRole,
-                stepFreeRating = stepFreeRating,
-                liftsRating = liftsRating,
-                washroomsRating = washroomsRating,
-                seatingRating = seatingRating,
-                wayfindingRating = wayfindingRating,
-                comment = comment
-            )
-            profileRepository.incrementReviewCount()
+            _isSubmittingReview.value = true
+            try {
+                val safeName = if (accessibilityPassport.value.privacy.shareProfileInReviews) {
+                    authorName
+                } else {
+                    "Community Visitor"
+                }
+                repository.addReview(
+                    placeId = placeId,
+                    authorName = safeName,
+                    authorRole = authorRole,
+                    stepFreeRating = stepFreeRating,
+                    liftsRating = liftsRating,
+                    washroomsRating = washroomsRating,
+                    seatingRating = seatingRating,
+                    wayfindingRating = wayfindingRating,
+                    comment = comment
+                )
+                profileRepository.incrementReviewCount()
+                _transientNotice.value = "Review published and scores updated."
+            } finally {
+                _isSubmittingReview.value = false
+            }
         }
     }
 
@@ -195,23 +629,80 @@ class AccessPathViewModel(
         description: String,
         tags: Set<AccessibilityCategory>,
         amenities: List<String>,
-        hours: String
+        hours: String,
+        onCreated: (String) -> Unit = {}
     ) {
+        if (_isSubmittingPlace.value) return
         viewModelScope.launch {
-            val newPlace = repository.addNewPlace(
-                name = name,
-                category = category,
-                address = address,
-                neighborhood = neighborhood,
-                description = description,
-                tags = tags,
-                amenities = amenities,
-                hours = hours
-            )
-            _selectedPlaceId.value = newPlace.id
-            _currentScreen.value = AppScreen.PLACE_DETAIL
+            _isSubmittingPlace.value = true
+            try {
+                val newPlace = repository.addNewPlace(
+                    name = name,
+                    category = category,
+                    address = address,
+                    neighborhood = neighborhood,
+                    description = description,
+                    tags = tags,
+                    amenities = amenities,
+                    hours = hours,
+                    cityId = _selectedCity.value.id
+                )
+                onCreated(newPlace.id)
+            } finally {
+                _isSubmittingPlace.value = false
+            }
         }
     }
+
+    fun reportBarrier(
+        placeId: String,
+        stage: JourneyStageType,
+        title: String,
+        description: String,
+        severity: BarrierSeverity,
+        durationHours: Int
+    ) {
+        if (_isSubmittingBarrier.value) return
+        viewModelScope.launch {
+            _isSubmittingBarrier.value = true
+            try {
+                repository.reportBarrier(
+                    placeId = placeId,
+                    stage = stage,
+                    title = title,
+                    description = description,
+                    severity = severity,
+                    durationHours = durationHours
+                )
+                _transientNotice.value = "Temporary barrier alert posted."
+            } finally {
+                _isSubmittingBarrier.value = false
+            }
+        }
+    }
+
+    fun confirmBarrier(barrierId: String) = repository.confirmBarrier(barrierId)
+    fun resolveBarrier(barrierId: String) = repository.resolveBarrier(barrierId)
+    fun disputeBarrier(barrierId: String) = repository.disputeBarrier(barrierId)
+    fun moderateBarrier(barrierId: String) = repository.moderateBarrier(barrierId)
+
+    fun saveVisitPlan(
+        placeId: String,
+        plannedDateLabel: String,
+        notes: String,
+        checklist: List<VisitChecklistItem> = emptyList()
+    ) {
+        repository.saveOrUpdateVisitPlan(placeId, plannedDateLabel, notes, checklist)
+        _transientNotice.value = "Visit plan saved offline."
+    }
+
+    fun toggleChecklistItem(placeId: String, itemId: String) =
+        repository.toggleChecklistItem(placeId, itemId)
+
+    fun addChecklistItem(placeId: String, label: String) =
+        repository.addChecklistItem(placeId, label)
+
+    fun deleteVisitPlan(placeId: String) = repository.deleteVisitPlan(placeId)
 
     fun updateProfile(
         fullName: String,
@@ -231,6 +722,107 @@ class AccessPathViewModel(
             preferredProfile = preferredProfile,
             bio = bio
         )
-        _selectedProfile.value = preferredProfile
+        repository.invalidateAllAiSummaries()
+    }
+
+    // Auth operations
+    fun resolveStartupAuth() {
+        val repo = authRepository ?: return
+        viewModelScope.launch {
+            repo.resolveStartupAuth()
+        }
+    }
+
+    fun markSplashMinimumDisplayComplete() {
+        authRepository?.markSplashMinimumDisplayComplete()
+    }
+
+    fun navigateAuthEntry(destination: AuthEntryDestination) {
+        authRepository?.navigateEntry(destination)
+    }
+
+    fun continueAsGuest() {
+        authRepository?.continueAsGuest()
+    }
+
+    fun completeOnboardingAsGuest() {
+        authRepository?.completeOnboardingAsGuest()
+    }
+
+    fun clearAuthMessage() {
+        authRepository?.clearAuthMessage()
+    }
+
+    fun attemptSilentSignIn(context: Context) {
+        val repo = authRepository ?: return
+        viewModelScope.launch {
+            repo.attemptSilentGoogleSignIn(context)
+        }
+    }
+
+    fun signInWithGoogle(context: Context) {
+        val repo = authRepository ?: return
+        viewModelScope.launch {
+            repo.signInWithGoogle(context)
+        }
+    }
+
+    fun signOut(context: Context) {
+        val repo = authRepository ?: return
+        viewModelScope.launch {
+            repo.signOut(context)
+            _comparedPlaceIds.value = emptyList()
+            _recentlyViewedPlaceIds.value = emptyList()
+            _recentSearches.value = emptyList()
+            _searchQuery.value = ""
+            _askQueryResult.value = null
+            _transientNotice.value = null
+        }
+    }
+
+    fun deleteAccount(context: Context) {
+        val repo = authRepository ?: return
+        viewModelScope.launch {
+            val result = repo.deleteAccount(context)
+            if (result.isSuccess) {
+                _comparedPlaceIds.value = emptyList()
+                _recentlyViewedPlaceIds.value = emptyList()
+                _transientNotice.value = "Account and cloud records deleted."
+            }
+        }
+    }
+
+    companion object {
+        fun factory(context: Context): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                val appContext = context.applicationContext
+                val dao = AccessPathDatabase.getInstance(appContext).accessPathDao()
+                val vault = SecureVault(appContext)
+                val firestoreSync = runCatching { FirestoreSyncRepository(appContext) }.getOrNull()
+                val authRepo = AuthRepository(
+                    context = appContext,
+                    secureVault = vault,
+                    firestoreSyncRepository = firestoreSync,
+                    dao = dao
+                )
+                val repo = AccessPathRepository(
+                    geminiService = GeminiAiService(),
+                    dao = dao,
+                    firestoreSync = firestoreSync
+                )
+                val profileRepo = UserProfileRepository(
+                    dao = dao,
+                    secureVault = vault,
+                    firestoreSync = firestoreSync
+                )
+                return AccessPathViewModel(
+                    repository = repo,
+                    profileRepository = profileRepo,
+                    secureVault = vault,
+                    authRepository = authRepo
+                ) as T
+            }
+        }
     }
 }

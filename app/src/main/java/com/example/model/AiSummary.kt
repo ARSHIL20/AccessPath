@@ -9,5 +9,7 @@ data class AiSummary(
     val practicalTip: String,
     val generatedDate: String,
     val reviewCountAnalyzed: Int,
-    val confidenceBadge: String = "High Confidence"
+    val confidenceBadge: String = "Local Synthesis",
+    val isCloudAiGenerated: Boolean = false,
+    val profileContextId: String = AccessibilityProfile.GENERAL.id
 )
