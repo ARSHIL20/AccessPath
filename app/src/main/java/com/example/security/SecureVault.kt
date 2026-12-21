@@ -157,5 +157,11 @@ class SecureVault(context: Context) {
         const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
         const val KEY_VOICE_GUIDANCE_ENABLED = "voice_guidance_enabled"
         const val KEY_AUTO_PLAY_CAROUSELS = "auto_play_carousels"
+        const val KEY_RECENTLY_VIEWED_PREFIX = "recently_viewed_entries_"
+
+        fun recentlyViewedKeyFor(uid: String?): String {
+            val safeId = uid?.trim()?.replace(Regex("[^a-zA-Z0-9_-]"), "_").orEmpty()
+            return KEY_RECENTLY_VIEWED_PREFIX + if (safeId.isNotEmpty()) "uid_$safeId" else "guest"
+        }
     }
 }

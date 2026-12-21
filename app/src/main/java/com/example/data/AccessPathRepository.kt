@@ -388,30 +388,50 @@ class AccessPathRepository(
         }
     }
 
-    fun toggleBookmark(placeId: String) {
-        var nowBookmarked = false
+    fun toggleBookmark(placeId: String): Boolean {
+        val current = placesState.value.find { it.id == placeId }?.isBookmarked ?: false
+        val target = !current
+        setBookmark(placeId, target)
+        return target
+    }
+
+    fun setBookmark(
+        placeId: String,
+        bookmarked: Boolean,
+        onFailure: ((String) -> Unit)? = null
+    ) {
+        val previous = placesState.value.find { it.id == placeId }?.isBookmarked ?: return
         placesState.value = placesState.value.map { place ->
-            if (place.id == placeId) {
-                nowBookmarked = !place.isBookmarked
-                place.copy(isBookmarked = nowBookmarked)
-            } else {
-                place
-            }
+            if (place.id == placeId) place.copy(isBookmarked = bookmarked) else place
         }
 
         dao?.let { d ->
             repoScope.launch {
-                if (nowBookmarked) {
-                    d.insertBookmark(BookmarkedPlaceEntity(placeId))
-                } else {
-                    d.deleteBookmark(placeId)
+                runCatching {
+                    if (bookmarked) {
+                        d.insertBookmark(BookmarkedPlaceEntity(placeId))
+                    } else {
+                        d.deleteBookmark(placeId)
+                    }
+                }.onFailure { err ->
+                    placesState.value = placesState.value.map { place ->
+                        if (place.id == placeId) place.copy(isBookmarked = previous) else place
+                    }
+                    onFailure?.invoke(err.message ?: "Unable to update saved venue locally.")
                 }
             }
         }
         val uid = activeUid
         if (uid != null && firestoreSync != null) {
             repoScope.launch {
-                firestoreSync.setBookmark(uid, placeId, nowBookmarked)
+                runCatching {
+                    firestoreSync.setBookmark(uid, placeId, bookmarked)
+                }.onFailure { err ->
+                    placesState.value = placesState.value.map { place ->
+                        if (place.id == placeId) place.copy(isBookmarked = previous) else place
+                    }
+                    onFailure?.invoke(err.message ?: "Cloud sync failed. Bookmark restored.")
+                }
             }
         }
     }

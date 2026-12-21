@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -95,6 +96,7 @@ import com.example.ui.components.AccessPathScaffold
 import com.example.ui.components.AccessPathSearchBar
 import com.example.ui.components.AccessPathSectionHeader
 import com.example.ui.components.AccessPathStatusBadge
+import com.example.ui.components.RecentlyViewedCard
 import com.example.ui.theme.AppIconSize
 import com.example.ui.theme.AppSpacing
 import com.example.ui.theme.LocalReducedMotion
@@ -132,6 +134,7 @@ fun HomeScreen(
     onOpenSavedTab: () -> Unit,
     onOpenProfileTab: () -> Unit,
     onOpenNotifications: () -> Unit,
+    onOpenRecentlyViewed: () -> Unit = {},
     onPlaceSelected: (String) -> Unit,
     venuePhotosByPlaceId: Map<String, List<VenuePhoto>> = emptyMap(),
     onToggleBookmark: (String) -> Unit = {},
@@ -619,22 +622,36 @@ fun HomeScreen(
                 }
             }
 
-            // 6. Optional compact Recent row (only when non-empty)
+            // 6. Optional Recently Viewed carousel (hidden when empty)
             if (recentlyViewedPlaces.isNotEmpty()) {
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
-                        AccessPathSectionHeader(title = stringResource(R.string.home_section_recent))
-                        Row(
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_recently_viewed_section"),
+                        verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+                    ) {
+                        AccessPathSectionHeader(
+                            title = stringResource(R.string.home_section_recent),
+                            actionLabel = stringResource(R.string.action_view_all),
+                            onActionClick = onOpenRecentlyViewed,
+                            modifier = Modifier.testTag("home_recently_viewed_header")
+                        )
+                        LazyRow(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+                                .testTag("home_recently_viewed_row"),
+                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.md)
                         ) {
-                            recentlyViewedPlaces.take(3).forEach { recent ->
-                                RecommendedCompactCard(
+                            items(recentlyViewedPlaces.take(6), key = { "home_recent_${it.place.id}" }) { recent ->
+                                RecentlyViewedCard(
                                     placeStats = recent,
+                                    remotePhotos = venuePhotosByPlaceId[recent.place.id].orEmpty(),
                                     distanceLabel = distanceLabelFor(recent),
-                                    onClick = { onPlaceSelected(recent.place.id) }
+                                    onClick = { onPlaceSelected(recent.place.id) },
+                                    onToggleBookmark = { onToggleBookmark(recent.place.id) },
+                                    cardTestTagPrefix = "home_recent_card",
+                                    modifier = Modifier.width(260.dp)
                                 )
                             }
                         }

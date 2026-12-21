@@ -69,6 +69,7 @@ import com.example.ui.screens.MapScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.PhotoGalleryScreen
 import com.example.ui.screens.PlaceDetailScreen
+import com.example.ui.screens.RecentlyViewedScreen
 import com.example.ui.screens.SavedScreen
 import com.example.ui.screens.SignInScreen
 import com.example.ui.screens.SignUpScreen
@@ -80,6 +81,7 @@ import com.example.ui.theme.computeAdaptiveLayoutSpec
 private const val ROUTE_PLACE_DETAIL_PATTERN = "place_detail/{placeId}"
 private const val ROUTE_PHOTO_GALLERY_PATTERN = "photo_gallery/{placeId}/{initialIndex}"
 private const val ROUTE_NOTIFICATIONS = "notifications"
+private const val ROUTE_RECENTLY_VIEWED = "recently_viewed"
 
 private fun placeDetailRoute(placeId: String): String = "place_detail/$placeId"
 private fun photoGalleryRoute(placeId: String, initialIndex: Int): String = "photo_gallery/$placeId/$initialIndex"
@@ -261,7 +263,8 @@ private fun MainAppScaffold(
 
     val isSecondaryFullScreen = currentRoute.startsWith("place_detail") ||
         currentRoute.startsWith("photo_gallery") ||
-        currentRoute == ROUTE_NOTIFICATIONS
+        currentRoute == ROUTE_NOTIFICATIONS ||
+        currentRoute == ROUTE_RECENTLY_VIEWED
     val isMapFullscreenActive = currentRoute == PrimaryTab.MAP.route && isMapFullscreen
     val showPrimaryNav = !isSecondaryFullScreen && !isMapFullscreenActive
 
@@ -354,6 +357,11 @@ private fun MainAppScaffold(
                         },
                         onOpenNotifications = {
                             navController.navigate(ROUTE_NOTIFICATIONS) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenRecentlyViewed = {
+                            navController.navigate(ROUTE_RECENTLY_VIEWED) {
                                 launchSingleTop = true
                             }
                         }
@@ -482,7 +490,8 @@ private fun AccessPathNavHost(
     onNavigatePrimary: (PrimaryTab) -> Unit,
     onOpenPlaceDetail: (String) -> Unit,
     onOpenPhotoGallery: (String, Int) -> Unit,
-    onOpenNotifications: () -> Unit
+    onOpenNotifications: () -> Unit,
+    onOpenRecentlyViewed: () -> Unit
 ) {
     val context = LocalContext.current
     val reducedMotion = LocalReducedMotion.current
@@ -528,6 +537,7 @@ private fun AccessPathNavHost(
                 onOpenSavedTab = { onNavigatePrimary(PrimaryTab.SAVED) },
                 onOpenProfileTab = { onNavigatePrimary(PrimaryTab.PROFILE) },
                 onOpenNotifications = onOpenNotifications,
+                onOpenRecentlyViewed = onOpenRecentlyViewed,
                 onPlaceSelected = onOpenPlaceDetail,
                 venuePhotosByPlaceId = venuePhotosByPlaceId,
                 onToggleBookmark = viewModel::toggleBookmark
@@ -612,6 +622,11 @@ private fun AccessPathNavHost(
             val mapPanX by viewModel.mapPanX.collectAsStateWithLifecycle()
             val mapPanY by viewModel.mapPanY.collectAsStateWithLifecycle()
             val isMapFullscreen by viewModel.isMapFullscreen.collectAsStateWithLifecycle()
+            val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+            val selectedCategories by viewModel.selectedCategories.collectAsStateWithLifecycle()
+            val onlySuitableFilter by viewModel.onlySuitableFilter.collectAsStateWithLifecycle()
+            val onlyParkingFilter by viewModel.onlyParkingFilter.collectAsStateWithLifecycle()
+            val venuePhotosByPlaceId by viewModel.venuePhotosByPlaceId.collectAsStateWithLifecycle()
 
             MapScreen(
                 places = filteredPlaces,
@@ -634,7 +649,18 @@ private fun AccessPathNavHost(
                 onResetFilters = {
                     viewModel.setSearchQuery("")
                     viewModel.clearFilters()
-                }
+                },
+                searchQuery = searchQuery,
+                onSearchQueryChanged = viewModel::setSearchQuery,
+                selectedCategories = selectedCategories,
+                onToggleCategory = viewModel::toggleCategory,
+                onlySuitableFilter = onlySuitableFilter,
+                onToggleOnlySuitable = viewModel::setOnlySuitableFilter,
+                onlyParkingFilter = onlyParkingFilter,
+                onToggleOnlyParking = viewModel::setOnlyParkingFilter,
+                distanceLabelFor = viewModel::distanceLabel,
+                venuePhotosByPlaceId = venuePhotosByPlaceId,
+                onToggleBookmark = viewModel::toggleBookmark
             )
         }
 
@@ -644,6 +670,7 @@ private fun AccessPathNavHost(
             val comparedPlaces by viewModel.comparedPlaces.collectAsStateWithLifecycle()
             val accessibilityProfile by viewModel.selectedProfile.collectAsStateWithLifecycle()
             val transientNotice by viewModel.transientNotice.collectAsStateWithLifecycle()
+            val removedBookmarkUndo by viewModel.lastRemovedBookmark.collectAsStateWithLifecycle()
             val venuePhotosByPlaceId by viewModel.venuePhotosByPlaceId.collectAsStateWithLifecycle()
 
             SavedScreen(
@@ -655,6 +682,9 @@ private fun AccessPathNavHost(
                 distanceLabelFor = viewModel::distanceLabel,
                 transientNotice = transientNotice,
                 onDismissNotice = viewModel::clearTransientNotice,
+                removedBookmarkUndo = removedBookmarkUndo,
+                onUndoRemoveBookmark = viewModel::undoRemoveBookmark,
+                onDismissRemovedBookmarkUndo = viewModel::dismissRemovedBookmarkUndo,
                 onPlaceSelected = onOpenPlaceDetail,
                 onToggleBookmark = viewModel::toggleBookmark,
                 onToggleCompare = viewModel::toggleComparePlace,
@@ -666,6 +696,7 @@ private fun AccessPathNavHost(
                 onAddChecklistItem = viewModel::addChecklistItem,
                 onDeleteVisitPlan = viewModel::deleteVisitPlan,
                 onExploreClick = { onNavigatePrimary(PrimaryTab.EXPLORE) },
+                onOpenRecentlyViewed = onOpenRecentlyViewed,
                 venuePhotosByPlaceId = venuePhotosByPlaceId
             )
         }
@@ -719,6 +750,26 @@ private fun AccessPathNavHost(
                 selectedCity = selectedCity,
                 onPlaceSelected = onOpenPlaceDetail,
                 onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(ROUTE_RECENTLY_VIEWED) {
+            val history by viewModel.recentlyViewedHistory.collectAsStateWithLifecycle()
+            val venuePhotosByPlaceId by viewModel.venuePhotosByPlaceId.collectAsStateWithLifecycle()
+
+            RecentlyViewedScreen(
+                history = history,
+                distanceLabelFor = viewModel::distanceLabel,
+                venuePhotosByPlaceId = venuePhotosByPlaceId,
+                onBack = { navController.popBackStack() },
+                onPlaceSelected = onOpenPlaceDetail,
+                onToggleBookmark = viewModel::toggleBookmark,
+                onRemoveEntry = viewModel::removeRecentlyViewed,
+                onClearHistory = viewModel::clearRecentlyViewed,
+                onDiscoverPlaces = {
+                    navController.popBackStack()
+                    onNavigatePrimary(PrimaryTab.EXPLORE)
+                }
             )
         }
 

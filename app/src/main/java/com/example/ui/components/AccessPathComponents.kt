@@ -21,15 +21,18 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.LocationOn
@@ -39,6 +42,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -88,6 +92,7 @@ import com.example.model.resolveCarouselPhotos
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.example.R
 import com.example.model.AccessibilityProfile
@@ -956,3 +961,345 @@ fun AccessPathBottomNavigation(
         }
     }
 }
+
+/**
+ * Standardized safe-area-aware screen header shared across Map, Saved Venues,
+ * and Recently Viewed so titles, subtitles, counts, and actions align consistently.
+ */
+@Composable
+fun AccessPathPageHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    countBadge: String? = null,
+    horizontalPadding: Dp = AppSpacing.lg,
+    topSpacing: Dp = AppSpacing.topBreathing,
+    bottomSpacing: Dp = AppSpacing.lg,
+    applyStatusBarPadding: Boolean = false,
+    titleTestTag: String? = null,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {}
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (applyStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
+            .padding(
+                start = if (onBack != null) (horizontalPadding - AppSpacing.sm).coerceAtLeast(4.dp) else horizontalPadding,
+                end = horizontalPadding,
+                top = topSpacing,
+                bottom = bottomSpacing
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+    ) {
+        if (onBack != null) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("page_header_back_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.action_back),
+                    tint = MaterialTheme.colorScheme.onBackground
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = AppSpacing.xs),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .semantics { heading() }
+                        .then(if (titleTestTag != null) Modifier.testTag(titleTestTag) else Modifier)
+                )
+                if (!countBadge.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            text = countBadge,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs),
+            content = actions
+        )
+    }
+}
+
+/**
+ * Reusable photo-backed Recently Viewed card used on Home horizontal carousels,
+ * Saved strip, and the dedicated Recently Viewed history screen.
+ * Intentionally avoids an inner horizontal pager so horizontal LazyRow scrolling
+ * never conflicts with card gestures.
+ */
+@Composable
+fun RecentlyViewedCard(
+    placeStats: PlaceWithStats,
+    distanceLabel: String?,
+    onClick: () -> Unit,
+    onToggleBookmark: () -> Unit,
+    modifier: Modifier = Modifier,
+    remotePhotos: List<VenuePhoto> = emptyList(),
+    viewedTimeLabel: String? = null,
+    onRemove: (() -> Unit)? = null,
+    cardTestTagPrefix: String = "recent_card"
+) {
+    val context = LocalContext.current
+    val place = placeStats.place
+    val coverPhotoUrl = remember(place, remotePhotos) {
+        place.resolveCarouselPhotos(remotePhotos)
+            .firstOrNull { it.isRemote }
+            ?.let { it.thumbnailUrl?.ifBlank { it.imageUrl } ?: it.imageUrl }
+    }
+    val localCoverRes = remember(place) { place.resolveImageRes() }
+
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier.testTag("${cardTestTagPrefix}_${place.id}")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+            ) {
+                when {
+                    !coverPhotoUrl.isNullOrBlank() -> {
+                        SubcomposeAsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(coverPhotoUrl)
+                                .crossfade(true)
+                                .build(),
+                            contentDescription = stringResource(R.string.cd_venue_photo, place.name),
+                            contentScale = ContentScale.Crop,
+                            loading = { RecentlyViewedImagePlaceholder() },
+                            error = {
+                                if (localCoverRes != 0) {
+                                    Image(
+                                        painter = painterResource(id = localCoverRes),
+                                        contentDescription = stringResource(R.string.cd_venue_photo, place.name),
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    RecentlyViewedImagePlaceholder()
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    localCoverRes != 0 -> {
+                        Image(
+                            painter = painterResource(id = localCoverRes),
+                            contentDescription = stringResource(R.string.cd_venue_photo, place.name),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    else -> RecentlyViewedImagePlaceholder()
+                }
+
+                // Category badge
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.88f),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(AppSpacing.sm)
+                ) {
+                    Text(
+                        text = place.category,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+
+                // Bookmark (+ optional Remove) overlay actions
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(AppSpacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.background.copy(alpha = 0.88f)
+                    ) {
+                        IconButton(
+                            onClick = onToggleBookmark,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("${cardTestTagPrefix}_bookmark_${place.id}")
+                        ) {
+                            Icon(
+                                imageVector = if (place.isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                contentDescription = if (place.isBookmarked) {
+                                    stringResource(R.string.cd_remove_saved, place.name)
+                                } else {
+                                    stringResource(R.string.cd_save_venue, place.name)
+                                },
+                                tint = if (place.isBookmarked) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onBackground
+                                },
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    if (onRemove != null) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.background.copy(alpha = 0.88f)
+                        ) {
+                            IconButton(
+                                onClick = onRemove,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("${cardTestTagPrefix}_remove_${place.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = stringResource(R.string.cd_remove_recent, place.name),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = place.name,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LocationOn,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = buildString {
+                            append(place.neighborhood.ifBlank { place.address })
+                            if (!distanceLabel.isNullOrBlank()) {
+                                append(" • ")
+                                append(distanceLabel)
+                            }
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    placeStats.canIVisit?.let { assessment ->
+                        AccessPathStatusBadge(
+                            status = assessment.status,
+                            matchPercentage = assessment.matchPercentage
+                        )
+                    } ?: Text(
+                        text = String.format(Locale.US, "%.1f ★", placeStats.overallScore),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+
+                    if (!viewedTimeLabel.isNullOrBlank()) {
+                        Text(
+                            text = viewedTimeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentlyViewedImagePlaceholder() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(AppSpacing.md),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.PhotoCamera,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+            modifier = Modifier.size(32.dp)
+        )
+    }
+}
+

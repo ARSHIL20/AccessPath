@@ -19,6 +19,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Directions
@@ -61,6 +63,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -106,6 +110,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import coil.compose.SubcomposeAsyncImage
+import coil.request.ImageRequest
 import com.example.BuildConfig
 import com.example.model.AccessibilityProfile
 import com.example.model.AppCity
@@ -114,6 +120,7 @@ import com.example.model.PlaceWithStats
 import com.example.model.ScoreLevel
 import com.example.model.SuitabilityStatus
 import com.example.model.SupportedCities
+import com.example.model.VenuePhoto
 import com.example.model.resolveImageRes
 import com.example.ui.theme.AppMotion
 import com.example.ui.theme.AppSpacing
@@ -305,6 +312,9 @@ fun InteractiveVenuesMap(
     onToggleFullscreen: (() -> Unit)? = null,
     onOpenListView: (() -> Unit)? = null,
     onResetFilters: (() -> Unit)? = null,
+    distanceLabelFor: ((PlaceWithStats) -> String?)? = null,
+    venuePhotosByPlaceId: Map<String, List<VenuePhoto>> = emptyMap(),
+    onToggleBookmark: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -894,7 +904,7 @@ fun InteractiveVenuesMap(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .padding(AppSpacing.md),
+                .padding(AppSpacing.lg),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top
         ) {
@@ -1261,46 +1271,106 @@ fun InteractiveVenuesMap(
             if (activePlace != null) {
                 val place = activePlace.place
                 val personalizedScore = activePlace.personalizedScore(userProfile)
-                val badgeLabel = activePlace.personalizedBadgeLabel(userProfile)
                 val insightLine = activePlace.personalizedInsight(userProfile)
+                val distanceLabel = distanceLabelFor?.invoke(activePlace)
+                val remoteCoverUrl = remember(place, venuePhotosByPlaceId) {
+                    venuePhotosByPlaceId[place.id]
+                        .orEmpty()
+                        .firstOrNull {
+                            it.moderationStatus != com.example.model.PhotoModerationStatus.FLAGGED &&
+                                it.downloadUrl.isNotBlank()
+                        }
+                        ?.let { it.thumbnailUrl.ifBlank { it.downloadUrl } }
+                }
+                val thumbImg = place.resolveImageRes()
 
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 560.dp)
-                        .padding(AppSpacing.md)
+                        .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.lg)
                         .clickable { onPlaceSelected(place.id) }
                         .testTag("map_preview_card_${place.id}"),
-                    shape = MaterialTheme.shapes.large,
+                    shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(AppSpacing.md),
-                        verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+                            .padding(AppSpacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.Top,
                             horizontalArrangement = Arrangement.spacedBy(AppSpacing.md)
                         ) {
-                            val thumbImg = place.resolveImageRes()
-                            if (thumbImg != 0) {
-                                Image(
-                                    painter = painterResource(id = thumbImg),
-                                    contentDescription = "Photo of ${place.name}",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(68.dp)
-                                        .clip(MaterialTheme.shapes.small)
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .size(76.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                when {
+                                    !remoteCoverUrl.isNullOrBlank() -> {
+                                        SubcomposeAsyncImage(
+                                            model = ImageRequest.Builder(context)
+                                                .data(remoteCoverUrl)
+                                                .crossfade(true)
+                                                .build(),
+                                            contentDescription = "Photo of ${place.name}",
+                                            contentScale = ContentScale.Crop,
+                                            error = {
+                                                if (thumbImg != 0) {
+                                                    Image(
+                                                        painter = painterResource(id = thumbImg),
+                                                        contentDescription = "Photo of ${place.name}",
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                } else {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.PhotoCamera,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    thumbImg != 0 -> {
+                                        Image(
+                                            painter = painterResource(id = thumbImg),
+                                            contentDescription = "Photo of ${place.name}",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    else -> {
+                                        Icon(
+                                            imageVector = Icons.Outlined.PhotoCamera,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                             }
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "${place.category} • ${place.neighborhood}",
+                                    text = buildString {
+                                        append(place.category)
+                                        append(" • ")
+                                        append(place.neighborhood)
+                                        if (!distanceLabel.isNullOrBlank()) {
+                                            append(" • ")
+                                            append(distanceLabel)
+                                        }
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                     maxLines = 1,
@@ -1308,13 +1378,13 @@ fun InteractiveVenuesMap(
                                 )
                                 Text(
                                     text = place.name,
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 FlowRow(
-                                    modifier = Modifier.padding(top = 4.dp),
+                                    modifier = Modifier.padding(top = 6.dp),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -1327,49 +1397,61 @@ fun InteractiveVenuesMap(
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                                         )
                                     }
-                                    Text(
-                                        text = if (activePlace.canIVisit?.status == SuitabilityStatus.DOES_NOT_MEET_ESSENTIALS) {
-                                            "Essential Barrier"
-                                        } else {
-                                            badgeLabel
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (activePlace.canIVisit?.status == SuitabilityStatus.DOES_NOT_MEET_ESSENTIALS) {
-                                            ScoreChallenging
-                                        } else {
-                                            MaterialTheme.colorScheme.primary
-                                        }
-                                    )
+                                    activePlace.canIVisit?.let { assessment ->
+                                        AccessPathStatusBadge(
+                                            status = assessment.status,
+                                            matchPercentage = assessment.matchPercentage
+                                        )
+                                    }
                                 }
                             }
 
-                            IconButton(
-                                onClick = { setSelectedId(null) },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("map_preview_close_button")
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Close venue preview",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                IconButton(
+                                    onClick = { setSelectedId(null) },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("map_preview_close_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Close venue preview",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (onToggleBookmark != null) {
+                                    IconButton(
+                                        onClick = { onToggleBookmark(place.id) },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("map_preview_bookmark_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (place.isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                            contentDescription = if (place.isBookmarked) "Remove ${place.name} from saved" else "Save ${place.name}",
+                                            tint = if (place.isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                             }
                         }
 
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            shape = MaterialTheme.shapes.extraSmall,
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
                                 text = insightLine,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(AppSpacing.sm),
+                                modifier = Modifier.padding(horizontal = AppSpacing.md, vertical = AppSpacing.sm),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1377,36 +1459,42 @@ fun InteractiveVenuesMap(
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             OutlinedButton(
                                 onClick = { launchWalkingDirections(context, place) },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
+                                    .weight(1f)
                                     .heightIn(min = AppSpacing.minTouchTarget)
                                     .testTag("map_directions_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Directions,
                                     contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Directions", style = MaterialTheme.typography.labelLarge)
+                                Text("Directions", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                             }
 
                             Button(
                                 onClick = { onPlaceSelected(place.id) },
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                modifier = Modifier.heightIn(min = AppSpacing.minTouchTarget)
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1.2f)
+                                    .heightIn(min = AppSpacing.minTouchTarget)
+                                    .testTag("map_view_details_button")
                             ) {
-                                Text("View Details", style = MaterialTheme.typography.labelLarge)
+                                Text("View Details", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                                     contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }

@@ -13,29 +13,38 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
-import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Directions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -56,31 +65,47 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.model.AccessibilityProfile
 import com.example.model.PlaceWithStats
 import com.example.model.SavedVisitPlan
-import com.example.ui.auth.AuthSessionState
-import com.example.ui.components.AccessPathScaffold
-import com.example.ui.theme.AppElevation
-import com.example.ui.theme.AppSpacing
-import androidx.compose.foundation.layout.aspectRatio
+import com.example.model.SuitabilityStatus
+import com.example.model.SupportedCities
 import com.example.model.VenuePhoto
 import com.example.model.resolveCarouselPhotos
+import com.example.ui.RemovedBookmarkUndo
+import com.example.ui.auth.AuthSessionState
+import com.example.ui.components.AccessPathFilterChip
+import com.example.ui.components.AccessPathPageHeader
+import com.example.ui.components.AccessPathSearchBar
+import com.example.ui.components.AccessPathSectionHeader
+import com.example.ui.components.AccessPathStatusBadge
+import com.example.ui.components.RecentlyViewedCard
 import com.example.ui.components.VenueImageCarousel
+import com.example.ui.components.launchWalkingDirections
+import com.example.ui.theme.AppElevation
+import com.example.ui.theme.AppSpacing
 import com.example.ui.theme.computeAdaptiveLayoutSpec
 import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
+private enum class SavedSortOption(val label: String) {
+    RECENTLY_SAVED("Recently Saved"),
+    DISTANCE("Distance"),
+    HIGHEST_RATED("Highest Rated")
+}
+
 @Composable
 fun SavedScreen(
     savedPlaces: List<PlaceWithStats>,
@@ -91,6 +116,9 @@ fun SavedScreen(
     distanceLabelFor: (PlaceWithStats) -> String? = { null },
     transientNotice: String?,
     onDismissNotice: () -> Unit,
+    removedBookmarkUndo: RemovedBookmarkUndo? = null,
+    onUndoRemoveBookmark: () -> Unit = {},
+    onDismissRemovedBookmarkUndo: () -> Unit = {},
     onPlaceSelected: (String) -> Unit,
     onToggleBookmark: (String) -> Unit,
     onToggleCompare: (String) -> Unit,
@@ -100,63 +128,94 @@ fun SavedScreen(
     onAddChecklistItem: (placeId: String, label: String) -> Unit,
     onDeleteVisitPlan: (placeId: String) -> Unit,
     onExploreClick: () -> Unit,
+    onOpenRecentlyViewed: () -> Unit = {},
     venuePhotosByPlaceId: Map<String, List<VenuePhoto>> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     var editingPlanPlace by remember { mutableStateOf<PlaceWithStats?>(null) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedCategory by rememberSaveable { mutableStateOf("All") }
+    var suitableOnly by rememberSaveable { mutableStateOf(false) }
+    var sortOption by rememberSaveable { mutableStateOf(SavedSortOption.RECENTLY_SAVED) }
 
-    AccessPathScaffold(
+    val availableCategories = remember(savedPlaces) {
+        listOf("All") + savedPlaces.map { it.place.category }.distinct().sorted()
+    }
+
+    val filteredSavedPlaces = remember(savedPlaces, searchQuery, selectedCategory, suitableOnly, sortOption, userProfile) {
+        val query = searchQuery.trim()
+        val filtered = savedPlaces.filter { item ->
+            val matchesQuery = query.isBlank() ||
+                item.place.name.contains(query, ignoreCase = true) ||
+                item.place.category.contains(query, ignoreCase = true) ||
+                item.place.address.contains(query, ignoreCase = true) ||
+                item.place.neighborhood.contains(query, ignoreCase = true)
+            val matchesCategory = selectedCategory == "All" || item.place.category.equals(selectedCategory, ignoreCase = true)
+            val matchesSuitable = !suitableOnly || item.canIVisit?.status == SuitabilityStatus.SUITABLE
+            matchesQuery && matchesCategory && matchesSuitable
+        }
+        when (sortOption) {
+            SavedSortOption.RECENTLY_SAVED -> filtered
+            SavedSortOption.HIGHEST_RATED -> filtered.sortedByDescending { it.personalizedScore(userProfile) }
+            SavedSortOption.DISTANCE -> filtered.sortedBy { stats ->
+                val city = SupportedCities.byId(stats.place.cityId)
+                SupportedCities.haversineKm(city.centerLat, city.centerLng, stats.place.lat, stats.place.lng)
+            }
+        }
+    }
+
+    val safeTopAndHorizontal = WindowInsets.safeDrawing.only(
+        WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+    )
+
+    Surface(
+        color = MaterialTheme.colorScheme.background,
         modifier = modifier
             .fillMaxSize()
             .testTag("saved_screen")
-    ) { innerPadding ->
+    ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .windowInsetsPadding(safeTopAndHorizontal)
         ) {
             val layoutSpec = computeAdaptiveLayoutSpec(maxWidth, LocalDensity.current.fontScale)
+            val horizontalPad = layoutSpec.horizontalPadding
+            val recentCardWidth = (maxWidth * 0.72f).coerceIn(240.dp, 280.dp)
 
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("saved_lazy_list"),
                 contentPadding = PaddingValues(
-                    start = layoutSpec.horizontalPadding,
-                    end = layoutSpec.horizontalPadding,
-                    top = AppSpacing.topBreathing,
-                    bottom = innerPadding.calculateBottomPadding() + AppSpacing.xxl
+                    top = 0.dp,
+                    bottom = AppSpacing.xxl
                 ),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.lg)
             ) {
-                // Header & Cloud Sync Status Banner
+                // Standardized Header + Compact Sync Status
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Saved Venues & Visit Plans",
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.semantics { heading() }
-                                )
-                                Text(
-                                    text = "Bookmarked venues, comparisons (up to 3), and offline checklists.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                    Column {
+                        AccessPathPageHeader(
+                            title = stringResource(R.string.saved_header_title),
+                            subtitle = stringResource(R.string.saved_header_subtitle),
+                            countBadge = if (savedPlaces.isNotEmpty()) "${savedPlaces.size} saved" else null,
+                            horizontalPadding = horizontalPad,
+                            topSpacing = AppSpacing.topBreathing,
+                            bottomSpacing = AppSpacing.md,
+                            titleTestTag = "saved_header_title"
+                        )
 
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = when (authSession) {
-                                is AuthSessionState.Authenticated -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                is AuthSessionState.Authenticated -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                                 AuthSessionState.Guest -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                             },
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = horizontalPad)
                         ) {
                             Row(
                                 modifier = Modifier
@@ -168,17 +227,77 @@ fun SavedScreen(
                                 Icon(
                                     imageVector = Icons.Default.CloudDone,
                                     contentDescription = null,
-                                    tint = if (authSession is AuthSessionState.Authenticated) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = if (authSession is AuthSessionState.Authenticated) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(16.dp)
                                 )
                                 Text(
                                     text = when (authSession) {
-                                        is AuthSessionState.Authenticated -> "Cloud Sync Active • Bookmarks & visit plans sync securely with Firestore"
-                                        AuthSessionState.Guest -> "Guest Local Storage • Data stored on-device securely via SecureVault & Room"
+                                        is AuthSessionState.Authenticated -> "Synced to your account via Firestore"
+                                        AuthSessionState.Guest -> "Stored securely on this device"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                            }
+                        }
+                    }
+                }
+
+                // Undo Bookmark Removal Confirmation Bar
+                if (removedBookmarkUndo != null) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = horizontalPad)
+                                .testTag("saved_undo_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = AppSpacing.md, end = AppSpacing.xs, top = AppSpacing.xs, bottom = AppSpacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Removed ${removedBookmarkUndo.placeName}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = onUndoRemoveBookmark,
+                                    modifier = Modifier
+                                        .heightIn(min = AppSpacing.minTouchTarget)
+                                        .testTag("saved_undo_remove_button")
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.action_undo),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onDismissRemovedBookmarkUndo,
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Dismiss undo notice",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -187,12 +306,14 @@ fun SavedScreen(
                 if (transientNotice != null) {
                     item {
                         Surface(
-                            shape = MaterialTheme.shapes.small,
+                            shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = horizontalPad)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = AppSpacing.md, vertical = AppSpacing.sm),
+                                modifier = Modifier.padding(start = AppSpacing.md, end = AppSpacing.xs, top = AppSpacing.xs, bottom = AppSpacing.xs),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -213,35 +334,49 @@ fun SavedScreen(
                     }
                 }
 
-                // Recently Viewed Strip
-                if (recentlyViewedPlaces.isNotEmpty()) {
+                // Compact Search, Filter & Sort Controls (only when saved venues exist)
+                if (savedPlaces.isNotEmpty()) {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.History,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "Recently Viewed",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                            AccessPathSearchBar(
+                                query = searchQuery,
+                                onQueryChange = { searchQuery = it },
+                                placeholder = stringResource(R.string.saved_search_placeholder),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = horizontalPad)
+                                    .testTag("saved_search_bar")
+                            )
+
                             LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(AppSpacing.md),
+                                contentPadding = PaddingValues(horizontal = horizontalPad),
+                                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                items(recentlyViewedPlaces, key = { "recent_${it.place.id}" }) { recent ->
-                                    RecommendedCompactCard(
-                                        placeStats = recent,
-                                        distanceLabel = distanceLabelFor(recent),
-                                        onClick = { onPlaceSelected(recent.place.id) }
+                                item {
+                                    AccessPathFilterChip(
+                                        selected = sortOption != SavedSortOption.RECENTLY_SAVED,
+                                        label = "Sort: ${sortOption.label}",
+                                        onClick = {
+                                            val nextIdx = (sortOption.ordinal + 1) % SavedSortOption.entries.size
+                                            sortOption = SavedSortOption.entries[nextIdx]
+                                        },
+                                        modifier = Modifier.testTag("saved_sort_chip")
+                                    )
+                                }
+                                item {
+                                    AccessPathFilterChip(
+                                        selected = suitableOnly,
+                                        label = "Suitable Only",
+                                        onClick = { suitableOnly = !suitableOnly },
+                                        modifier = Modifier.testTag("saved_suitable_chip")
+                                    )
+                                }
+                                items(availableCategories, key = { "cat_$it" }) { cat ->
+                                    AccessPathFilterChip(
+                                        selected = selectedCategory == cat,
+                                        label = cat,
+                                        onClick = { selectedCategory = cat }
                                     )
                                 }
                             }
@@ -257,55 +392,121 @@ fun SavedScreen(
                             userProfile = userProfile,
                             onRemove = onToggleCompare,
                             onClear = onClearCompare,
-                            onOpenVenue = onPlaceSelected
+                            onOpenVenue = onPlaceSelected,
+                            modifier = Modifier.padding(horizontal = horizontalPad)
                         )
                     }
                 }
 
+                // Saved Venues List or Centered Empty State
                 if (savedPlaces.isEmpty()) {
                     item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 340.dp)
+                                .padding(horizontal = horizontalPad, vertical = AppSpacing.xl),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("saved_empty_state")
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = AppSpacing.xl, vertical = AppSpacing.xxl),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        modifier = Modifier.size(64.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.BookmarkBorder,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(32.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.saved_empty_title),
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.saved_empty_subtitle),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Spacer(modifier = Modifier.size(4.dp))
+                                    Button(
+                                        onClick = onExploreClick,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = AppSpacing.minTouchTarget)
+                                            .testTag("saved_empty_explore_button")
+                                    ) {
+                                        Text(stringResource(R.string.action_explore_venues))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (filteredSavedPlaces.isEmpty()) {
+                    item {
                         Surface(
-                            shape = MaterialTheme.shapes.large,
+                            shape = RoundedCornerShape(18.dp),
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("saved_empty_state")
+                                .padding(horizontal = horizontalPad)
+                                .testTag("saved_filtered_empty_state")
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(AppSpacing.xl),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
+                                verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.BookmarkBorder,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(48.dp)
-                                )
                                 Text(
-                                    text = "No saved venues yet",
-                                    style = MaterialTheme.typography.titleLarge,
+                                    text = "No matching saved venues",
+                                    style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Save venues from Explore or Venue Details to compare options and build offline visit checklists.",
+                                    text = "Try adjusting your search or filter selections.",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
                                 )
-                                Button(
-                                    onClick = onExploreClick,
+                                OutlinedButton(
+                                    onClick = {
+                                        searchQuery = ""
+                                        selectedCategory = "All"
+                                        suitableOnly = false
+                                    },
                                     modifier = Modifier.heightIn(min = AppSpacing.minTouchTarget)
                                 ) {
-                                    Text("Explore Venues")
+                                    Text("Reset Filters")
                                 }
                             }
                         }
                     }
                 } else {
-                    items(savedPlaces, key = { it.place.id }) { placeStats ->
+                    items(filteredSavedPlaces, key = { it.place.id }) { placeStats ->
                         val isCompared = comparedPlaces.any { it.place.id == placeStats.place.id }
                         SavedPlaceCard(
                             placeStats = placeStats,
@@ -319,8 +520,40 @@ fun SavedScreen(
                             onManageVisitPlan = { editingPlanPlace = placeStats },
                             onToggleChecklistItem = { itemId ->
                                 onToggleChecklistItem(placeStats.place.id, itemId)
-                            }
+                            },
+                            modifier = Modifier.padding(horizontal = horizontalPad)
                         )
+                    }
+                }
+
+                // Consistent photo-backed Recently Viewed Strip
+                if (recentlyViewedPlaces.isNotEmpty()) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+                            AccessPathSectionHeader(
+                                title = stringResource(R.string.recent_header_title),
+                                actionLabel = stringResource(R.string.action_view_all),
+                                onActionClick = onOpenRecentlyViewed,
+                                modifier = Modifier.padding(horizontal = horizontalPad)
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = horizontalPad),
+                                horizontalArrangement = Arrangement.spacedBy(AppSpacing.md),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                items(recentlyViewedPlaces.take(6), key = { "recent_${it.place.id}" }) { recent ->
+                                    RecentlyViewedCard(
+                                        placeStats = recent,
+                                        remotePhotos = venuePhotosByPlaceId[recent.place.id].orEmpty(),
+                                        distanceLabel = distanceLabelFor(recent),
+                                        onClick = { onPlaceSelected(recent.place.id) },
+                                        onToggleBookmark = { onToggleBookmark(recent.place.id) },
+                                        cardTestTagPrefix = "saved_recent_card",
+                                        modifier = Modifier.width(recentCardWidth)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -362,71 +595,66 @@ private fun SavedPlaceCard(
     onToggleBookmark: () -> Unit,
     onToggleCompare: () -> Unit,
     onManageVisitPlan: () -> Unit,
-    onToggleChecklistItem: (String) -> Unit
+    onToggleChecklistItem: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val place = placeStats.place
     val score = placeStats.personalizedScore(userProfile)
     val carouselPhotos = remember(place, remotePhotos) { place.resolveCarouselPhotos(remotePhotos) }
 
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onOpenDetails)
             .testTag("saved_place_card_${place.id}"),
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = AppElevation.card)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            VenueImageCarousel(
-                photos = carouselPhotos,
-                venueName = place.name,
-                autoPlayIntervalMs = 3000L,
-                showControls = true,
-                useThumbnails = true,
-                onPhotoClick = { onOpenDetails() },
-                onAddPhotoClick = onOpenDetails,
-                testTagPrefix = "saved_carousel_${place.id}",
+            // Fixed 16:9 automatic photo carousel with category pill & neon-green active bookmark
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(AppSpacing.lg),
-                verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
             ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                VenueImageCarousel(
+                    photos = carouselPhotos,
+                    venueName = place.name,
+                    autoPlayIntervalMs = 3000L,
+                    showControls = true,
+                    useThumbnails = true,
+                    onPhotoClick = { onOpenDetails() },
+                    onAddPhotoClick = onOpenDetails,
+                    testTagPrefix = "saved_carousel_${place.id}",
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.88f),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(AppSpacing.sm)
+                ) {
                     Text(
-                        text = place.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = buildString {
-                            append("${place.neighborhood} • ${place.address}")
-                            if (!distanceLabel.isNullOrBlank()) {
-                                append(" • $distanceLabel")
-                            }
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "${String.format(Locale.US, "%.1f", score)} ★ • ${placeStats.canIVisit?.status?.label ?: placeStats.personalizedBadgeLabel(userProfile)}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
+                        text = place.category,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
 
-                if (place.isBookmarked) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.88f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(AppSpacing.xs)
+                ) {
                     IconButton(
                         onClick = onToggleBookmark,
                         modifier = Modifier
@@ -434,89 +662,213 @@ private fun SavedPlaceCard(
                             .testTag("saved_remove_bookmark_${place.id}")
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Favorite,
-                            contentDescription = "Remove ${place.name} from saved",
-                            tint = Color(0xFFE11D48)
+                            imageVector = if (place.isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                            contentDescription = if (place.isBookmarked) {
+                                stringResource(R.string.cd_remove_saved, place.name)
+                            } else {
+                                stringResource(R.string.cd_save_venue, place.name)
+                            },
+                            tint = if (place.isBookmarked) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onBackground
+                            },
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             }
 
-            placeStats.visitPlan?.let { plan ->
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(AppSpacing.md),
-                        verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(AppSpacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
                     ) {
                         Text(
-                            text = "Offline Visit Plan • ${plan.plannedDateLabel}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
+                            text = place.name,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = AppSpacing.sm)
                         )
-                        if (plan.notes.isNotBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Star,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
                             Text(
-                                text = plan.notes,
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = String.format(Locale.US, "%.1f", score),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                        plan.checklist.forEach { item ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = AppSpacing.minTouchTarget)
-                                    .clickable { onToggleChecklistItem(item.id) }
-                                    .testTag("checklist_item_${place.id}_${item.id}"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
-                            ) {
-                                Icon(
-                                    imageVector = if (item.isChecked) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
-                                    contentDescription = if (item.isChecked) "Checked" else "Unchecked",
-                                    tint = if (item.isChecked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                                )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.LocationOn,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = buildString {
+                                append(place.neighborhood.ifBlank { place.address })
+                                if (place.address.isNotBlank() && place.neighborhood.isNotBlank()) {
+                                    append(" • ")
+                                    append(place.address)
+                                }
+                                if (!distanceLabel.isNullOrBlank()) {
+                                    append(" • ")
+                                    append(distanceLabel)
+                                }
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    placeStats.canIVisit?.let { assessment ->
+                        Box(modifier = Modifier.padding(top = 4.dp)) {
+                            AccessPathStatusBadge(
+                                status = assessment.status,
+                                matchPercentage = assessment.matchPercentage
+                            )
+                        }
+                    }
+                }
+
+                placeStats.visitPlan?.let { plan ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(AppSpacing.md),
+                            verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                        ) {
+                            Text(
+                                text = "Offline Visit Plan • ${plan.plannedDateLabel}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            if (plan.notes.isNotBlank()) {
                                 Text(
-                                    text = item.label,
+                                    text = plan.notes,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
+                            plan.checklist.forEach { item ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = AppSpacing.minTouchTarget)
+                                        .clickable { onToggleChecklistItem(item.id) }
+                                        .testTag("checklist_item_${place.id}_${item.id}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+                                ) {
+                                    Icon(
+                                        imageVector = if (item.isChecked) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                                        contentDescription = if (item.isChecked) "Checked" else "Unchecked",
+                                        tint = if (item.isChecked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                    )
+                                    Text(
+                                        text = item.label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-            }
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
-                verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
-            ) {
-                OutlinedButton(
-                    onClick = onToggleCompare,
-                    modifier = Modifier
-                        .heightIn(min = AppSpacing.minTouchTarget)
-                        .testTag("compare_toggle_${place.id}")
+                // Primary Actions: View Details + Directions
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (isCompared) "In Compare" else "Compare")
+                    Button(
+                        onClick = onOpenDetails,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1.2f)
+                            .heightIn(min = AppSpacing.minTouchTarget)
+                            .testTag("saved_view_details_${place.id}")
+                    ) {
+                        Text("View Details", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { launchWalkingDirections(context, place) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = AppSpacing.minTouchTarget)
+                            .testTag("saved_directions_${place.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Directions,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Directions", maxLines = 1)
+                    }
                 }
 
-                OutlinedButton(
-                    onClick = onManageVisitPlan,
-                    modifier = Modifier
-                        .heightIn(min = AppSpacing.minTouchTarget)
-                        .testTag("visit_plan_button_${place.id}")
+                // Secondary Actions: Compare + Visit Plan Checklist
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.EventNote, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (placeStats.visitPlan == null) "Create Checklist" else "Edit Plan")
+                    OutlinedButton(
+                        onClick = onToggleCompare,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .heightIn(min = AppSpacing.minTouchTarget)
+                            .testTag("compare_toggle_${place.id}")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isCompared) "In Compare" else "Compare")
+                    }
+
+                    OutlinedButton(
+                        onClick = onManageVisitPlan,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .heightIn(min = AppSpacing.minTouchTarget)
+                            .testTag("visit_plan_button_${place.id}")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.EventNote, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (placeStats.visitPlan == null) "Create Checklist" else "Edit Plan")
+                    }
                 }
             }
-        }
         }
     }
 }
@@ -527,13 +879,14 @@ private fun CompareVenuesCard(
     userProfile: AccessibilityProfile,
     onRemove: (String) -> Unit,
     onClear: () -> Unit,
-    onOpenVenue: (String) -> Unit
+    onOpenVenue: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag("compare_venues_card"),
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
         elevation = CardDefaults.cardElevation(defaultElevation = AppElevation.card)

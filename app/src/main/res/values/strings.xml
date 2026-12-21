@@ -35,10 +35,24 @@
     <string name="home_subtitle">Accessible routes and nearby places.</string>
     <string name="home_search_placeholder">Search places, hospitals, cafés…</string>
     <string name="home_section_featured">Nearby Places</string>
-    <string name="home_section_recent">Recent</string>
+    <string name="home_section_recent">Recently Viewed</string>
     <string name="home_section_recommended">Recommended for you</string>
     <string name="home_section_nearby">Places in your area</string>
     <string name="home_section_alerts">Accessibility Alerts</string>
+    <string name="map_header_title">Explore Map</string>
+    <string name="map_search_placeholder">Search accessible places…</string>
+    <string name="saved_header_title">Saved Venues</string>
+    <string name="saved_header_subtitle">Your bookmarked accessible places.</string>
+    <string name="saved_search_placeholder">Search saved venues…</string>
+    <string name="saved_empty_title">No saved venues yet</string>
+    <string name="saved_empty_subtitle">Save accessible places to find them easily later.</string>
+    <string name="action_explore_venues">Explore Venues</string>
+    <string name="recent_header_title">Recently Viewed</string>
+    <string name="recent_search_placeholder">Search recently viewed…</string>
+    <string name="recent_empty_title">No recently viewed venues</string>
+    <string name="recent_empty_subtitle">Places you explore will appear here.</string>
+    <string name="action_discover_places">Discover Places</string>
+    <string name="action_clear_history">Clear History</string>
     <string name="action_view_all">View All</string>
     <string name="action_add_place">Add Place</string>
     <string name="action_ask_accesspath">Ask AccessPath</string>
@@ -46,6 +60,8 @@
     <string name="action_nearby_places">Nearby</string>
     <string name="action_report_barrier">Report Barrier</string>
     <string name="action_saved_places">Saved</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_back">Back</string>
 
     <!-- Logout Dialog -->
     <string name="logout_dialog_title">Log out of AccessPath?</string>
@@ -68,4 +84,5 @@
     <string name="cd_venue_photo">Photo of %1$s</string>
     <string name="cd_save_venue">Save %1$s</string>
     <string name="cd_remove_saved">Remove %1$s from saved</string>
+    <string name="cd_remove_recent">Remove %1$s from recently viewed</string>
 </resources>

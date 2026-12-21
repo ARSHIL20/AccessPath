@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.json.JSONArray
+import org.json.JSONObject
 
 enum class PrimaryTab(val route: String, val label: String) {
     HOME("home", "Home"),
@@ -61,6 +62,23 @@ enum class SortOption(val label: String) {
     MOST_REVIEWED("Most Reviewed"),
     NAME_AZ("Name (A–Z)")
 }
+
+data class RecentlyViewedEntry(
+    val placeId: String,
+    val viewedAtMillis: Long
+)
+
+data class RecentlyViewedPlace(
+    val placeStats: PlaceWithStats,
+    val viewedAtMillis: Long
+)
+
+data class RemovedBookmarkUndo(
+    val placeId: String,
+    val placeName: String
+)
+
+private const val MAX_RECENTLY_VIEWED_ENTRIES = 30
 
 class AccessPathViewModel(
     private val repository: AccessPathRepository = AccessPathRepository(),
@@ -95,6 +113,9 @@ class AccessPathViewModel(
     private val _onlySuitableFilter = MutableStateFlow(false)
     val onlySuitableFilter: StateFlow<Boolean> = _onlySuitableFilter.asStateFlow()
 
+    private val _onlyParkingFilter = MutableStateFlow(false)
+    val onlyParkingFilter: StateFlow<Boolean> = _onlyParkingFilter.asStateFlow()
+
     private val _userCoordinates = MutableStateFlow<Pair<Double, Double>?>(null)
     val userCoordinates: StateFlow<Pair<Double, Double>?> = _userCoordinates.asStateFlow()
 
@@ -118,9 +139,19 @@ class AccessPathViewModel(
     private val _exploreFirstVisibleIndex = MutableStateFlow(0)
     val exploreFirstVisibleIndex: StateFlow<Int> = _exploreFirstVisibleIndex.asStateFlow()
 
-    // Recently viewed venues
-    private val _recentlyViewedPlaceIds = MutableStateFlow<List<String>>(emptyList())
-    val recentlyViewedPlaceIds: StateFlow<List<String>> = _recentlyViewedPlaceIds.asStateFlow()
+    // Account-scoped persistent recently viewed venues (no precise coordinates stored)
+    private var activeHistoryAccountUid: String? = null
+    private val _recentlyViewedEntries = MutableStateFlow<List<RecentlyViewedEntry>>(
+        loadRecentlyViewedEntries(null)
+    )
+    val recentlyViewedEntries: StateFlow<List<RecentlyViewedEntry>> = _recentlyViewedEntries.asStateFlow()
+
+    val recentlyViewedPlaceIds: StateFlow<List<String>> = _recentlyViewedEntries
+        .map { entries -> entries.map { it.placeId } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, _recentlyViewedEntries.value.map { it.placeId })
+
+    private val _lastRemovedBookmark = MutableStateFlow<RemovedBookmarkUndo?>(null)
+    val lastRemovedBookmark: StateFlow<RemovedBookmarkUndo?> = _lastRemovedBookmark.asStateFlow()
 
     // AI Summary state & active request cancellation
     private val _isAiLoading = MutableStateFlow(false)
@@ -229,6 +260,7 @@ class AccessPathViewModel(
         _selectedVenueCategory,
         _sortOption,
         _onlySuitableFilter,
+        _onlyParkingFilter,
         selectedProfile
     ) { values ->
         @Suppress("UNCHECKED_CAST")
@@ -239,7 +271,8 @@ class AccessPathViewModel(
         val venueCategory = values[3] as VenueCategoryFilter
         val sort = values[4] as SortOption
         val onlySuitable = values[5] as Boolean
-        val profile = values[6] as AccessibilityProfile
+        val onlyParking = values[6] as Boolean
+        val profile = values[7] as AccessibilityProfile
 
         val filtered = places.filter { item ->
             val place = item.place
@@ -259,7 +292,11 @@ class AccessPathViewModel(
             val matchesSuitability = !onlySuitable ||
                 item.canIVisit?.status == SuitabilityStatus.SUITABLE
 
-            matchesQuery && matchesTags && matchesVenueCategory && matchesSuitability
+            val matchesParking = !onlyParking ||
+                place.amenityDetails.any { it.contains("parking", ignoreCase = true) } ||
+                place.description.contains("parking", ignoreCase = true)
+
+            matchesQuery && matchesTags && matchesVenueCategory && matchesSuitability && matchesParking
         }
 
         when (sort) {
@@ -290,12 +327,22 @@ class AccessPathViewModel(
         ids.mapNotNull { id -> places.find { it.place.id == id } }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val recentlyViewedPlaces: StateFlow<List<PlaceWithStats>> = combine(
+    val recentlyViewedHistory: StateFlow<List<RecentlyViewedPlace>> = combine(
         allPlaces,
-        _recentlyViewedPlaceIds
-    ) { places, ids ->
-        ids.mapNotNull { id -> places.find { it.place.id == id } }
+        _recentlyViewedEntries
+    ) { places, entries ->
+        entries
+            .sortedByDescending { it.viewedAtMillis }
+            .mapNotNull { entry ->
+                places.find { it.place.id == entry.placeId }?.let { stats ->
+                    RecentlyViewedPlace(placeStats = stats, viewedAtMillis = entry.viewedAtMillis)
+                }
+            }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val recentlyViewedPlaces: StateFlow<List<PlaceWithStats>> = recentlyViewedHistory
+        .map { history -> history.map { it.placeStats } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     init {
         viewModelScope.launch {
@@ -308,6 +355,7 @@ class AccessPathViewModel(
                 authRepository.sessionState.collect { session ->
                     when (session) {
                         is AuthSessionState.Authenticated -> {
+                            switchHistoryAccount(session.uid)
                             repository.bindAuthenticatedUser(session.uid)
                             profileRepository.bindAuthenticatedUser(
                                 uid = session.uid,
@@ -318,6 +366,7 @@ class AccessPathViewModel(
                             startRecentPhotosListener()
                         }
                         AuthSessionState.Guest -> {
+                            switchHistoryAccount(null)
                             repository.bindAuthenticatedUser(null)
                             profileRepository.bindAuthenticatedUser(null, null, null, false)
                             recentPhotosJob?.cancel()
@@ -370,9 +419,70 @@ class AccessPathViewModel(
         return SupportedCities.formatDistance(km)
     }
 
-    fun markPlaceViewed(placeId: String) {
-        val current = _recentlyViewedPlaceIds.value.filterNot { it == placeId }
-        _recentlyViewedPlaceIds.value = (listOf(placeId) + current).take(6)
+    fun markPlaceViewed(placeId: String, timestampMillis: Long = System.currentTimeMillis()) {
+        if (placeId.isBlank()) return
+        val updated = (
+            listOf(RecentlyViewedEntry(placeId = placeId, viewedAtMillis = timestampMillis)) +
+                _recentlyViewedEntries.value.filterNot { it.placeId == placeId }
+            ).take(MAX_RECENTLY_VIEWED_ENTRIES)
+        _recentlyViewedEntries.value = updated
+        persistRecentlyViewedEntries(activeHistoryAccountUid, updated)
+    }
+
+    fun removeRecentlyViewed(placeId: String) {
+        val updated = _recentlyViewedEntries.value.filterNot { it.placeId == placeId }
+        _recentlyViewedEntries.value = updated
+        persistRecentlyViewedEntries(activeHistoryAccountUid, updated)
+    }
+
+    fun clearRecentlyViewed() {
+        _recentlyViewedEntries.value = emptyList()
+        persistRecentlyViewedEntries(activeHistoryAccountUid, emptyList())
+    }
+
+    fun switchHistoryAccount(uid: String?) {
+        activeHistoryAccountUid = uid
+        _recentlyViewedEntries.value = loadRecentlyViewedEntries(uid)
+    }
+
+    private fun loadRecentlyViewedEntries(uid: String?): List<RecentlyViewedEntry> {
+        val vault = secureVault ?: return emptyList()
+        val raw = vault.getString(SecureVault.recentlyViewedKeyFor(uid), "")
+        if (raw.isBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList<RecentlyViewedEntry> {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("placeId").trim()
+                    val ts = obj.optLong("viewedAtMillis", 0L)
+                    if (id.isNotEmpty() && ts > 0L && none { entry -> entry.placeId == id }) {
+                        add(RecentlyViewedEntry(placeId = id, viewedAtMillis = ts))
+                    }
+                }
+            }.sortedByDescending { it.viewedAtMillis }.take(MAX_RECENTLY_VIEWED_ENTRIES)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun persistRecentlyViewedEntries(uid: String?, entries: List<RecentlyViewedEntry>) {
+        val vault = secureVault ?: return
+        val key = SecureVault.recentlyViewedKeyFor(uid)
+        if (entries.isEmpty()) {
+            vault.remove(key)
+            return
+        }
+        val arr = JSONArray()
+        entries.take(MAX_RECENTLY_VIEWED_ENTRIES).forEach { entry ->
+            arr.put(
+                JSONObject().apply {
+                    put("placeId", entry.placeId)
+                    put("viewedAtMillis", entry.viewedAtMillis)
+                }
+            )
+        }
+        vault.putString(key, arr.toString())
     }
 
     fun observePlaceDetail(placeId: String): StateFlow<PlaceWithStats?> {
@@ -442,10 +552,15 @@ class AccessPathViewModel(
         _onlySuitableFilter.value = enabled
     }
 
+    fun setOnlyParkingFilter(enabled: Boolean) {
+        _onlyParkingFilter.value = enabled
+    }
+
     fun clearFilters() {
         _selectedCategories.value = emptySet()
         _selectedVenueCategory.value = VenueCategoryFilter.ALL
         _onlySuitableFilter.value = false
+        _onlyParkingFilter.value = false
     }
 
     fun updateExploreScrollIndex(index: Int) {
@@ -453,7 +568,41 @@ class AccessPathViewModel(
     }
 
     fun toggleBookmark(placeId: String) {
-        repository.toggleBookmark(placeId)
+        val targetPlace = allPlaces.value.find { it.place.id == placeId }?.place
+        val wasBookmarked = targetPlace?.isBookmarked ?: false
+        val newState = !wasBookmarked
+
+        if (!newState && targetPlace != null) {
+            _lastRemovedBookmark.value = RemovedBookmarkUndo(placeId, targetPlace.name)
+            _transientNotice.value = null
+        } else if (newState && _lastRemovedBookmark.value?.placeId == placeId) {
+            _lastRemovedBookmark.value = null
+        }
+
+        repository.setBookmark(
+            placeId = placeId,
+            bookmarked = newState,
+            onFailure = { errorMessage ->
+                _lastRemovedBookmark.value = null
+                _transientNotice.value = errorMessage
+            }
+        )
+    }
+
+    fun undoRemoveBookmark() {
+        val removed = _lastRemovedBookmark.value ?: return
+        _lastRemovedBookmark.value = null
+        repository.setBookmark(
+            placeId = removed.placeId,
+            bookmarked = true,
+            onFailure = { errorMessage ->
+                _transientNotice.value = errorMessage
+            }
+        )
+    }
+
+    fun dismissRemovedBookmarkUndo() {
+        _lastRemovedBookmark.value = null
     }
 
     fun toggleComparePlace(placeId: String) {
@@ -1037,7 +1186,8 @@ class AccessPathViewModel(
         viewModelScope.launch {
             repo.signOut(context)
             _comparedPlaceIds.value = emptyList()
-            _recentlyViewedPlaceIds.value = emptyList()
+            _lastRemovedBookmark.value = null
+            switchHistoryAccount(null)
             _recentSearches.value = emptyList()
             _searchQuery.value = ""
             _askQueryResult.value = null
@@ -1047,11 +1197,16 @@ class AccessPathViewModel(
 
     fun deleteAccount(context: Context) {
         val repo = authRepository ?: return
+        val deletingUid = (authSession.value as? AuthSessionState.Authenticated)?.uid
         viewModelScope.launch {
             val result = repo.deleteAccount(context)
             if (result.isSuccess) {
+                if (deletingUid != null) {
+                    secureVault?.remove(SecureVault.recentlyViewedKeyFor(deletingUid))
+                }
                 _comparedPlaceIds.value = emptyList()
-                _recentlyViewedPlaceIds.value = emptyList()
+                _lastRemovedBookmark.value = null
+                switchHistoryAccount(null)
                 _transientNotice.value = "Account and cloud records deleted."
             }
         }
