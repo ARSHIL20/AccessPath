@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
         val initialReducedMotion = vault.getBoolean(SecureVault.KEY_REDUCED_MOTION_MODE, false)
         val initialNotifications = vault.getBoolean(SecureVault.KEY_NOTIFICATIONS_ENABLED, true)
         val initialVoiceGuidance = vault.getBoolean(SecureVault.KEY_VOICE_GUIDANCE_ENABLED, false)
+        val initialAutoPlayCarousels = vault.getBoolean(SecureVault.KEY_AUTO_PLAY_CAROUSELS, true)
         isBootReady = true
 
         setContent {
@@ -60,6 +61,7 @@ class MainActivity : ComponentActivity() {
             var reducedMotion by remember { mutableStateOf(initialReducedMotion) }
             var notificationsEnabled by remember { mutableStateOf(initialNotifications) }
             var voiceGuidanceEnabled by remember { mutableStateOf(initialVoiceGuidance) }
+            var autoPlayCarousels by remember { mutableStateOf(initialAutoPlayCarousels) }
 
             val baseContext = LocalContext.current
             val currentConfiguration = LocalConfiguration.current
@@ -101,7 +103,8 @@ class MainActivity : ComponentActivity() {
                 AccessPathTheme(
                     darkTheme = darkTheme,
                     highContrast = highContrast,
-                    reducedMotionOverride = if (reducedMotion) true else null
+                    reducedMotionOverride = if (reducedMotion) true else null,
+                    autoPlayCarousels = autoPlayCarousels
                 ) {
                     Surface(modifier = Modifier.fillMaxSize()) {
                         AccessPathApp(
@@ -134,6 +137,11 @@ class MainActivity : ComponentActivity() {
                             onVoiceGuidanceChanged = { next ->
                                 voiceGuidanceEnabled = next
                                 vault.putBoolean(SecureVault.KEY_VOICE_GUIDANCE_ENABLED, next)
+                            },
+                            autoPlayCarouselsEnabled = autoPlayCarousels,
+                            onAutoPlayCarouselsChanged = { next ->
+                                autoPlayCarousels = next
+                                vault.putBoolean(SecureVault.KEY_AUTO_PLAY_CAROUSELS, next)
                             }
                         )
                     }

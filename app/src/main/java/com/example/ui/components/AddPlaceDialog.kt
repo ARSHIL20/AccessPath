@@ -1,6 +1,18 @@
 package com.example.ui.components
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,13 +21,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -24,64 +41,95 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.model.AccessibilityCategory
+import androidx.core.content.ContextCompat
+import com.example.model.ADD_VENUE_ACCESSIBILITY_FEATURES
+import com.example.model.AddVenueFormPayload
+import com.example.model.AppCity
+import com.example.model.FeatureAvailability
+import com.example.model.PendingPhotoUpload
+import com.example.model.SupportedCities
+import com.example.model.VENUE_CATEGORIES
+import com.example.model.defaultAddVenueFeatureStates
 import com.example.ui.theme.AppSpacing
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddPlaceSheet(
     isSubmitting: Boolean = false,
-    activeCity: com.example.model.AppCity = com.example.model.SupportedCities.SAN_FRANCISCO,
+    activeCity: AppCity = SupportedCities.SAN_FRANCISCO,
     onDismiss: () -> Unit,
-    onAddPlace: (
-        name: String,
-        category: String,
-        address: String,
-        neighborhood: String,
-        description: String,
-        tags: Set<AccessibilityCategory>,
-        amenities: List<String>,
-        hours: String
-    ) -> Unit,
+    onAddPlace: (AddVenueFormPayload) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var name by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf("Public Facility") }
+    var category by remember { mutableStateOf(VENUE_CATEGORIES.first()) }
     var address by remember { mutableStateOf("") }
-    var neighborhood by remember(activeCity.id) { mutableStateOf(activeCity.shortName) }
+    var city by remember(activeCity.id) { mutableStateOf(activeCity.shortName) }
+    var state by remember { mutableStateOf("") }
+    var pinCode by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var hours by remember { mutableStateOf("8:00 AM – 8:00 PM Daily") }
+    var openingHours by remember { mutableStateOf("") }
+    var contactPhone by remember { mutableStateOf("") }
+    var website by remember { mutableStateOf("") }
+    var barrierNotes by remember { mutableStateOf("") }
 
-    var hasStepFree by remember { mutableStateOf(true) }
-    var hasLifts by remember { mutableStateOf(true) }
-    var hasWashrooms by remember { mutableStateOf(true) }
-    var hasSeating by remember { mutableStateOf(false) }
-    var hasWayfinding by remember { mutableStateOf(false) }
+    var selectedLat by remember(activeCity.id) { mutableDoubleStateOf(activeCity.centerLat) }
+    var selectedLng by remember(activeCity.id) { mutableDoubleStateOf(activeCity.centerLng) }
+    var locationStatusText by remember(activeCity.id) {
+        mutableStateOf("Map center: ${activeCity.displayName} (${formatCoord(activeCity.centerLat)}, ${formatCoord(activeCity.centerLng)})")
+    }
 
-    var hasAutoDoors by remember { mutableStateOf(true) }
-    var hasAdultChangingTable by remember { mutableStateOf(false) }
-    var hasHearingLoop by remember { mutableStateOf(false) }
-
+    // All 15 accessibility features ALWAYS default to Unknown (never auto-marked available!)
+    var featureStates by remember { mutableStateOf(defaultAddVenueFeatureStates()) }
+    var pendingPhotos by remember { mutableStateOf<List<PendingPhotoUpload>>(emptyList()) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    val tryReadDeviceLocation: () -> Unit = {
+        val loc = readLastKnownLocation(context)
+        if (loc != null) {
+            selectedLat = loc.first
+            selectedLng = loc.second
+            locationStatusText = "Current GPS: ${formatCoord(loc.first)}, ${formatCoord(loc.second)}"
+        } else {
+            locationStatusText = "No recent GPS fix available. Using ${activeCity.displayName} map center."
+        }
+    }
+
+    val locationPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val granted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            tryReadDeviceLocation()
+        } else {
+            locationStatusText = "Location permission denied. Using ${activeCity.displayName} map center."
+        }
+    }
+
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
         sheetState = sheetState,
         modifier = modifier.testTag("add_place_sheet"),
         containerColor = MaterialTheme.colorScheme.surface
@@ -100,18 +148,19 @@ fun AddPlaceSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Add Public Venue",
-                        style = MaterialTheme.typography.titleLarge,
+                        text = "Add Venue",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Adding to ${activeCity.displayName} • Verified features",
+                        text = "Share verified accessibility details and photos",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
                 IconButton(
                     onClick = onDismiss,
+                    enabled = !isSubmitting,
                     modifier = Modifier.size(AppSpacing.minTouchTarget)
                 ) {
                     Icon(imageVector = Icons.Default.Close, contentDescription = "Close add venue form")
@@ -120,14 +169,18 @@ fun AddPlaceSheet(
 
             Spacer(modifier = Modifier.height(AppSpacing.md))
 
+            // Section 1: Venue Information
+            SectionHeader(title = "Venue Information", subtitle = "Required fields are marked with *")
+            Spacer(modifier = Modifier.height(AppSpacing.sm))
+
             OutlinedTextField(
                 value = name,
                 onValueChange = {
                     name = it
                     errorMessage = null
                 },
-                label = { Text("Venue / Building Name *") },
-                placeholder = { Text("e.g. City Central Postal Hub") },
+                label = { Text("Venue Name *") },
+                placeholder = { Text("e.g. City Central Hospital") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -136,27 +189,31 @@ fun AddPlaceSheet(
 
             Spacer(modifier = Modifier.height(AppSpacing.sm))
 
+            Text(
+                text = "Venue Category *",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(6.dp))
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedTextField(
-                    value = category,
-                    onValueChange = { category = it },
-                    label = { Text("Category *") },
-                    placeholder = { Text("Transit, Museum...") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-
-                OutlinedTextField(
-                    value = neighborhood,
-                    onValueChange = { neighborhood = it },
-                    label = { Text("District") },
-                    placeholder = { Text("Downtown") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
+                VENUE_CATEGORIES.forEach { option ->
+                    val selected = category == option
+                    FilterChip(
+                        selected = selected,
+                        onClick = { category = option },
+                        label = { Text(option, maxLines = 1) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.primary
+                        ),
+                        modifier = Modifier.testTag("category_chip_${option.lowercase().replace(" ", "_")}")
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(AppSpacing.sm))
@@ -167,8 +224,8 @@ fun AddPlaceSheet(
                     address = it
                     errorMessage = null
                 },
-                label = { Text("Street Address *") },
-                placeholder = { Text("e.g. 100 Civic Blvd") },
+                label = { Text("Full Address *") },
+                placeholder = { Text("Street, building number, landmark") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -177,93 +234,195 @@ fun AddPlaceSheet(
 
             Spacer(modifier = Modifier.height(AppSpacing.sm))
 
-            OutlinedTextField(
-                value = hours,
-                onValueChange = { hours = it },
-                label = { Text("Opening Hours") },
-                placeholder = { Text("e.g. 9:00 AM – 6:00 PM") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+            ) {
+                OutlinedTextField(
+                    value = city,
+                    onValueChange = { city = it },
+                    label = { Text("City") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = state,
+                    onValueChange = { state = it },
+                    label = { Text("State") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+            ) {
+                OutlinedTextField(
+                    value = pinCode,
+                    onValueChange = { pinCode = it.take(12) },
+                    label = { Text("PIN Code") },
+                    singleLine = true,
+                    modifier = Modifier.weight(0.9f)
+                )
+                OutlinedTextField(
+                    value = openingHours,
+                    onValueChange = { openingHours = it },
+                    label = { Text("Opening & Closing Hours") },
+                    placeholder = { Text("9 AM – 8 PM") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1.3f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+            ) {
+                OutlinedTextField(
+                    value = contactPhone,
+                    onValueChange = { contactPhone = it.take(30) },
+                    label = { Text("Contact (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = website,
+                    onValueChange = { website = it.take(200) },
+                    label = { Text("Website (optional)") },
+                    placeholder = { Text("https://...") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
 
             Spacer(modifier = Modifier.height(AppSpacing.sm))
 
             OutlinedTextField(
                 value = description,
-                onValueChange = { description = it },
-                label = { Text("Accessibility Overview") },
-                placeholder = { Text("Describe ramps, hallways, and accessible entrances...") },
+                onValueChange = { description = it.take(800) },
+                label = { Text("Description") },
+                placeholder = { Text("Describe entrances, slopes, parking, and visitor tips...") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+            // Location selector + Use Current Location
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFF101613),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, Color(0xFF28332D), RoundedCornerShape(12.dp))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = "Map Location",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = locationStatusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val fineGranted = ContextCompat.checkSelfPermission(
+                                context, Manifest.permission.ACCESS_FINE_LOCATION
+                            ) == PackageManager.PERMISSION_GRANTED
+                            val coarseGranted = ContextCompat.checkSelfPermission(
+                                context, Manifest.permission.ACCESS_COARSE_LOCATION
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (fineGranted || coarseGranted) {
+                                tryReadDeviceLocation()
+                            } else {
+                                locationPermLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                    )
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("use_current_location_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.MyLocation,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("GPS", maxLines = 1)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(AppSpacing.lg))
+            HorizontalDivider(color = Color(0xFF24302A))
+            Spacer(modifier = Modifier.height(AppSpacing.md))
+
+            // Section 2: Accessibility Information (15 tri-state features defaulting to Unknown)
+            SectionHeader(
+                title = "Accessibility Information",
+                subtitle = "Unconfirmed features stay Unknown until you select Available or Not Available"
+            )
+            Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ADD_VENUE_ACCESSIBILITY_FEATURES.forEach { feature ->
+                    val currentState = featureStates[feature.id] ?: FeatureAvailability.UNKNOWN
+                    TriStateFeatureRow(
+                        featureId = feature.id,
+                        label = feature.label,
+                        selected = currentState,
+                        onSelect = { next ->
+                            featureStates = featureStates.toMutableMap().apply { put(feature.id, next) }
+                        }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+            OutlinedTextField(
+                value = barrierNotes,
+                onValueChange = { barrierNotes = it.take(450) },
+                label = { Text("Barrier Details (optional)") },
+                placeholder = { Text("Note steps, narrow gates, broken lifts, steep ramps...") },
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth()
             )
 
             Spacer(modifier = Modifier.height(AppSpacing.lg))
-            HorizontalDivider()
+            HorizontalDivider(color = Color(0xFF24302A))
             Spacer(modifier = Modifier.height(AppSpacing.md))
 
-            Text(
-                text = "Accessibility Features",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
+            // Section 3: Multi-photo upload
+            VenuePhotoUploadSection(
+                photos = pendingPhotos,
+                onPhotosChange = { pendingPhotos = it },
+                allowCoverSelection = true,
+                isUploading = isSubmitting
             )
-            Text(
-                text = "Select each feature verified at this venue",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(AppSpacing.md))
-
-            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
-                FacilityToggleItem(
-                    category = AccessibilityCategory.STEP_FREE,
-                    isChecked = hasStepFree,
-                    onCheckedChange = { hasStepFree = it }
-                )
-                FacilityToggleItem(
-                    category = AccessibilityCategory.LIFTS,
-                    isChecked = hasLifts,
-                    onCheckedChange = { hasLifts = it }
-                )
-                FacilityToggleItem(
-                    category = AccessibilityCategory.ACCESSIBLE_WASHROOMS,
-                    isChecked = hasWashrooms,
-                    onCheckedChange = { hasWashrooms = it }
-                )
-                FacilityToggleItem(
-                    category = AccessibilityCategory.SEATING,
-                    isChecked = hasSeating,
-                    onCheckedChange = { hasSeating = it }
-                )
-                FacilityToggleItem(
-                    category = AccessibilityCategory.WAYFINDING,
-                    isChecked = hasWayfinding,
-                    onCheckedChange = { hasWayfinding = it }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(AppSpacing.md))
-
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(AppSpacing.md),
-                    verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
-                ) {
-                    Text(
-                        text = "Additional Accommodations",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-
-                    SpecializedToggleRow("Automatic push or sensor doors", hasAutoDoors) { hasAutoDoors = it }
-                    SpecializedToggleRow("Adult changing bench / hoist", hasAdultChangingTable) { hasAdultChangingTable = it }
-                    SpecializedToggleRow("Hearing loop induction system", hasHearingLoop) { hasHearingLoop = it }
-                }
-            }
 
             if (errorMessage != null) {
                 Spacer(modifier = Modifier.height(AppSpacing.sm))
@@ -282,6 +441,7 @@ fun AddPlaceSheet(
             ) {
                 OutlinedButton(
                     onClick = onDismiss,
+                    enabled = !isSubmitting,
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = AppSpacing.minTouchTarget)
@@ -292,36 +452,27 @@ fun AddPlaceSheet(
                 Button(
                     onClick = {
                         if (name.trim().isBlank() || address.trim().isBlank()) {
-                            errorMessage = "Venue name and street address are required."
+                            errorMessage = "Venue name and full address are required."
                             return@Button
                         }
-
-                        val tags = mutableSetOf<AccessibilityCategory>()
-                        if (hasStepFree) tags.add(AccessibilityCategory.STEP_FREE)
-                        if (hasLifts) tags.add(AccessibilityCategory.LIFTS)
-                        if (hasWashrooms) tags.add(AccessibilityCategory.ACCESSIBLE_WASHROOMS)
-                        if (hasSeating) tags.add(AccessibilityCategory.SEATING)
-                        if (hasWayfinding) tags.add(AccessibilityCategory.WAYFINDING)
-
-                        val amenities = mutableListOf<String>()
-                        if (hasStepFree) amenities.add("Verified step-free level entry")
-                        if (hasLifts) amenities.add("Elevator with accessible reach buttons")
-                        if (hasWashrooms) amenities.add("Accessible restroom with safety grab rails")
-                        if (hasSeating) amenities.add("Frequent resting seats and priority bays")
-                        if (hasWayfinding) amenities.add("High-contrast signs and tactile floor strips")
-                        if (hasAutoDoors) amenities.add("Automated motion-sensor sliding doors")
-                        if (hasAdultChangingTable) amenities.add("Adult changing bench / hoist available")
-                        if (hasHearingLoop) amenities.add("Hearing loop induction system")
-
                         onAddPlace(
-                            name,
-                            category,
-                            address,
-                            neighborhood,
-                            description.ifBlank { "Community-contributed public venue." },
-                            tags,
-                            amenities,
-                            hours
+                            AddVenueFormPayload(
+                                name = name.trim(),
+                                category = category,
+                                address = address.trim(),
+                                city = city.trim().ifBlank { activeCity.shortName },
+                                state = state.trim(),
+                                pinCode = pinCode.trim(),
+                                description = description.trim(),
+                                openingHours = openingHours.trim().ifBlank { "Hours not specified" },
+                                contactPhone = contactPhone.trim(),
+                                website = website.trim(),
+                                lat = selectedLat,
+                                lng = selectedLng,
+                                featureStates = featureStates,
+                                barrierNotes = barrierNotes.trim(),
+                                pendingPhotos = pendingPhotos
+                            )
                         )
                     },
                     enabled = !isSubmitting,
@@ -331,7 +482,12 @@ fun AddPlaceSheet(
                         .testTag("confirm_add_place_button"),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
-                    Text(if (isSubmitting) "Saving..." else "Add Venue")
+                    val label = if (isSubmitting) {
+                        if (pendingPhotos.isNotEmpty()) "Saving & Uploading..." else "Saving..."
+                    } else {
+                        "Add Venue"
+                    }
+                    Text(label, color = MaterialTheme.colorScheme.onPrimary)
                 }
             }
         }
@@ -339,88 +495,131 @@ fun AddPlaceSheet(
 }
 
 @Composable
-private fun SpecializedToggleRow(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = AppSpacing.minTouchTarget),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
+private fun SectionHeader(title: String, subtitle: String) {
+    Column {
         Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = AppSpacing.sm)
+            text = title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface
         )
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
 
 @Composable
-private fun FacilityToggleItem(
-    category: AccessibilityCategory,
-    isChecked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+private fun TriStateFeatureRow(
+    featureId: String,
+    label: String,
+    selected: FeatureAvailability,
+    onSelect: (FeatureAvailability) -> Unit
 ) {
     Surface(
-        shape = MaterialTheme.shapes.small,
-        color = if (isChecked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        modifier = Modifier.fillMaxWidth()
+        shape = RoundedCornerShape(12.dp),
+        color = Color(0xFF121815),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, Color(0xFF232E28), RoundedCornerShape(12.dp))
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = AppSpacing.md, vertical = AppSpacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = AppSpacing.sm)
-            ) {
-                Icon(
-                    imageVector = category.icon,
-                    contentDescription = null,
-                    tint = if (isChecked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                    modifier = Modifier.size(22.dp)
-                )
-                Column {
-                    Text(
-                        text = category.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = category.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            Switch(
-                checked = isChecked,
-                onCheckedChange = onCheckedChange,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = MaterialTheme.colorScheme.primary,
-                    checkedTrackColor = MaterialTheme.colorScheme.primaryContainer
-                ),
-                modifier = Modifier.testTag("toggle_${category.id}")
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface
             )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                TriStatePill(
+                    text = "Available",
+                    isSelected = selected == FeatureAvailability.AVAILABLE,
+                    activeBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                    activeBorder = MaterialTheme.colorScheme.primary,
+                    activeText = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("feature_${featureId}_available"),
+                    onClick = { onSelect(FeatureAvailability.AVAILABLE) }
+                )
+                TriStatePill(
+                    text = "Not Available",
+                    isSelected = selected == FeatureAvailability.UNAVAILABLE,
+                    activeBg = MaterialTheme.colorScheme.error.copy(alpha = 0.18f),
+                    activeBorder = MaterialTheme.colorScheme.error,
+                    activeText = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .testTag("feature_${featureId}_unavailable"),
+                    onClick = { onSelect(FeatureAvailability.UNAVAILABLE) }
+                )
+                TriStatePill(
+                    text = "Unknown",
+                    isSelected = selected == FeatureAvailability.UNKNOWN,
+                    activeBg = Color(0xFF26312B),
+                    activeBorder = Color(0xFF6B7F74),
+                    activeText = Color(0xFFE5EEE9),
+                    modifier = Modifier
+                        .weight(0.95f)
+                        .testTag("feature_${featureId}_unknown"),
+                    onClick = { onSelect(FeatureAvailability.UNKNOWN) }
+                )
+            }
         }
     }
 }
+
+@Composable
+private fun TriStatePill(
+    text: String,
+    isSelected: Boolean,
+    activeBg: Color,
+    activeBorder: Color,
+    activeText: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .heightIn(min = 38.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (isSelected) activeBg else Color(0xFF0C110E))
+            .border(
+                width = 1.dp,
+                color = if (isSelected) activeBorder else Color(0xFF24302A),
+                shape = RoundedCornerShape(8.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+            ),
+            color = if (isSelected) activeText else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@SuppressLint("MissingPermission")
+private fun readLastKnownLocation(context: Context): Pair<Double, Double>? {
+    return try {
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+        val best = providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
+            .maxByOrNull { it.time }
+        best?.let { it.latitude to it.longitude }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun formatCoord(v: Double): String = String.format(Locale.US, "%.4f", v)

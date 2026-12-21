@@ -83,6 +83,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import com.example.model.VenuePhoto
+import com.example.model.resolveCarouselPhotos
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -609,13 +611,13 @@ fun AccessPathVenueCard(
     onClick: () -> Unit,
     onToggleBookmark: () -> Unit,
     modifier: Modifier = Modifier,
-    distanceLabel: String? = null
+    distanceLabel: String? = null,
+    remotePhotos: List<VenuePhoto> = emptyList()
 ) {
-    val context = LocalContext.current
     val isDark = LocalIsDarkTheme.current
     val reducedMotion = LocalReducedMotion.current
     val place = placeStats.place
-    val photoRes = remember(place.id, place.imageDrawableRes, place.category) { place.resolveImageRes() }
+    val carouselPhotos = remember(place, remotePhotos) { place.resolveCarouselPhotos(remotePhotos) }
     val bookmarkScale by animateFloatAsState(
         targetValue = if (place.isBookmarked) 1.12f else 1.0f,
         animationSpec = AppMotion.fastTween(reducedMotion),
@@ -638,15 +640,15 @@ fun AccessPathVenueCard(
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
             ) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(photoRes)
-                        .crossfade(!reducedMotion)
-                        .build(),
-                    contentDescription = stringResource(R.string.cd_venue_photo, place.name),
-                    placeholder = painterResource(id = R.drawable.img_public_library_1791713499087),
-                    error = painterResource(id = R.drawable.img_public_library_1791713499087),
-                    contentScale = ContentScale.Crop,
+                VenueImageCarousel(
+                    photos = carouselPhotos,
+                    venueName = place.name,
+                    autoPlayIntervalMs = 3000L,
+                    showControls = true,
+                    useThumbnails = true,
+                    onPhotoClick = { onClick() },
+                    onAddPhotoClick = onClick,
+                    testTagPrefix = "explore_carousel_${place.id}",
                     modifier = Modifier.fillMaxSize()
                 )
 

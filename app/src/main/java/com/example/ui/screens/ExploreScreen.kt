@@ -105,6 +105,8 @@ import com.example.ui.components.AccessPathVenueCard
 import com.example.ui.components.AddPlaceSheet
 import com.example.ui.theme.AppSpacing
 import com.example.ui.theme.LocalReducedMotion
+import com.example.model.AddVenueFormPayload
+import com.example.model.VenuePhoto
 import com.example.ui.theme.computeAdaptiveLayoutSpec
 import kotlinx.coroutines.flow.distinctUntilChanged
 import java.util.Locale
@@ -153,7 +155,9 @@ fun ExploreScreen(
         tags: Set<AccessibilityCategory>,
         amenities: List<String>,
         hours: String
-    ) -> Unit,
+    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onAddPlaceFromForm: ((AddVenueFormPayload) -> Unit)? = null,
+    venuePhotosByPlaceId: Map<String, List<VenuePhoto>> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -428,6 +432,7 @@ fun ExploreScreen(
                                         placeStats = placeStats,
                                         userProfile = userProfile,
                                         distanceLabel = distanceLabelFor(placeStats),
+                                        remotePhotos = venuePhotosByPlaceId[placeStats.place.id].orEmpty(),
                                         onClick = {
                                             if (searchQuery.isNotBlank()) onRecordRecentSearch(searchQuery)
                                             onPlaceSelected(placeStats.place.id)
@@ -691,8 +696,21 @@ fun ExploreScreen(
             isSubmitting = isSubmittingPlace,
             activeCity = selectedCity,
             onDismiss = { showAddPlaceSheet = false },
-            onAddPlace = { name, cat, address, district, desc, tags, amenities, hours ->
-                onAddPlace(name, cat, address, district, desc, tags, amenities, hours)
+            onAddPlace = { payload ->
+                if (onAddPlaceFromForm != null) {
+                    onAddPlaceFromForm(payload)
+                } else {
+                    onAddPlace(
+                        payload.name,
+                        payload.category,
+                        payload.address,
+                        payload.city,
+                        payload.description,
+                        emptySet(),
+                        emptyList(),
+                        payload.openingHours
+                    )
+                }
                 showAddPlaceSheet = false
             }
         )

@@ -94,8 +94,38 @@ service cloud.firestore {
              (!('lng' in data) || (data.lng is number && data.lng >= -180 && data.lng <= 180)) &&
              (!('supportedTags' in data) || (data.supportedTags is list && data.supportedTags.size() <= 10 && (data.supportedTags.size() == 0 || data.supportedTags[0] is string))) &&
              (!('amenityDetails' in data) || (data.amenityDetails is list && data.amenityDetails.size() <= 25 && (data.amenityDetails.size() == 0 || data.amenityDetails[0] is string))) &&
+             (!('city' in data) || (data.city is string && data.city.size() <= 80)) &&
+             (!('state' in data) || (data.state is string && data.state.size() <= 80)) &&
+             (!('pinCode' in data) || (data.pinCode is string && data.pinCode.size() <= 16)) &&
+             (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 40)) &&
+             (!('website' in data) || (data.website is string && data.website.size() <= 240)) &&
+             (!('coverPhotoId' in data) || (data.coverPhotoId is string && data.coverPhotoId.size() <= 128)) &&
+             (!('photoCount' in data) || (data.photoCount is int && data.photoCount >= 0 && data.photoCount <= 500)) &&
+             (!('accessibilityFeatures' in data) || (data.accessibilityFeatures is map && data.accessibilityFeatures.size() <= 25)) &&
+             (!('potentialBarriersNote' in data) || (data.potentialBarriersNote is string && data.potentialBarriersNote.size() <= 500)) &&
+             (!('verificationStatus' in data) || (data.verificationStatus is string && data.verificationStatus in ['unverified', 'community_reported', 'verified'])) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidVenuePhoto(data, venueId) {
+      return data.venueId is string && data.venueId == venueId &&
+             data.uploadedBy is string && data.uploadedBy.size() >= 1 && data.uploadedBy.size() <= 128 &&
+             data.storagePath is string && data.storagePath.size() >= 5 && data.storagePath.size() <= 300 &&
+             (!('thumbnailStoragePath' in data) || (data.thumbnailStoragePath is string && data.thumbnailStoragePath.size() <= 320)) &&
+             data.downloadUrl is string && data.downloadUrl.size() >= 10 && data.downloadUrl.size() <= 2000 &&
+             (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 2000)) &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 280)) &&
+             (!('uploaderName' in data) || (data.uploaderName is string && data.uploaderName.size() <= 80)) &&
+             data.displayOrder is int && data.displayOrder >= 0 && data.displayOrder <= 500 &&
+             data.isCover is bool &&
+             (!('contentHash' in data) || (data.contentHash is string && data.contentHash.size() <= 128)) &&
+             (!('widthPx' in data) || (data.widthPx is int && data.widthPx >= 0 && data.widthPx <= 10000)) &&
+             (!('heightPx' in data) || (data.heightPx is int && data.heightPx >= 0 && data.heightPx <= 10000)) &&
+             (!('fileSizeBytes' in data) || (data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 10485760)) &&
+             data.moderationStatus is string && data.moderationStatus in ['pending', 'approved', 'flagged'] &&
+             isValidTimestamp(data.uploadedAt);
     }
 
     function isValidCommunityReview(data) {
@@ -206,7 +236,7 @@ service cloud.firestore {
                        isValidId(venueId) &&
                        incoming().authorUid == request.auth.uid &&
                        incoming().keys().hasAll(['authorUid', 'name', 'category', 'address', 'neighborhood', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['authorUid', 'name', 'category', 'address', 'neighborhood', 'description', 'openingHours', 'lat', 'lng', 'supportedTags', 'amenityDetails', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['authorUid', 'name', 'category', 'address', 'neighborhood', 'description', 'openingHours', 'lat', 'lng', 'supportedTags', 'amenityDetails', 'city', 'state', 'pinCode', 'contactPhone', 'website', 'coverPhotoId', 'photoCount', 'accessibilityFeatures', 'potentialBarriersNote', 'verificationStatus', 'createdAt', 'updatedAt']) &&
                        isValidCommunityVenue(incoming());
       allow update: if isSignedIn() &&
                        isValidId(venueId) &&
@@ -214,8 +244,54 @@ service cloud.firestore {
                        incoming().authorUid == existing().authorUid &&
                        incoming().createdAt == existing().createdAt &&
                        isValidCommunityVenue(incoming()) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'address', 'neighborhood', 'description', 'openingHours', 'lat', 'lng', 'supportedTags', 'amenityDetails', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'address', 'neighborhood', 'description', 'openingHours', 'lat', 'lng', 'supportedTags', 'amenityDetails', 'city', 'state', 'pinCode', 'contactPhone', 'website', 'coverPhotoId', 'photoCount', 'accessibilityFeatures', 'potentialBarriersNote', 'verificationStatus', 'updatedAt']);
       allow delete: if isSignedIn() && isValidId(venueId) && existing().authorUid == request.auth.uid;
+
+      match /photos/{photoId} {
+        allow get: if isSignedIn() && isValidId(venueId) && isValidId(photoId);
+        allow list: if isSignedIn() && isValidId(venueId);
+        allow create: if isSignedIn() &&
+                         isValidId(venueId) &&
+                         isValidId(photoId) &&
+                         incoming().uploadedBy == request.auth.uid &&
+                         incoming().moderationStatus == 'pending' &&
+                         incoming().keys().hasAll(['venueId', 'storagePath', 'downloadUrl', 'category', 'uploadedBy', 'uploadedAt', 'displayOrder', 'isCover', 'moderationStatus']) &&
+                         incoming().keys().hasOnly(['venueId', 'storagePath', 'thumbnailStoragePath', 'downloadUrl', 'thumbnailUrl', 'category', 'description', 'uploadedBy', 'uploaderName', 'uploadedAt', 'displayOrder', 'isCover', 'contentHash', 'widthPx', 'heightPx', 'fileSizeBytes', 'moderationStatus']) &&
+                         isValidVenuePhoto(incoming(), venueId);
+        allow update: if isSignedIn() &&
+                         isValidId(venueId) &&
+                         isValidId(photoId) &&
+                         existing().uploadedBy == request.auth.uid &&
+                         incoming().uploadedBy == existing().uploadedBy &&
+                         incoming().venueId == existing().venueId &&
+                         incoming().uploadedAt == existing().uploadedAt &&
+                         incoming().moderationStatus == existing().moderationStatus &&
+                         isValidVenuePhoto(incoming(), venueId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['category', 'description', 'displayOrder', 'isCover']);
+        allow delete: if isSignedIn() && isValidId(venueId) && isValidId(photoId) && existing().uploadedBy == request.auth.uid;
+      }
+    }
+
+    // Collection-group read support for home/explore recent venue photos
+    match /{path=**}/photos/{photoId} {
+      allow list: if isSignedIn() && resource.data.uploadedBy is string;
+    }
+
+    match /photo_reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && existing().reporterUid == request.auth.uid;
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                       isValidId(reportId) &&
+                       incoming().reporterUid == request.auth.uid &&
+                       incoming().status == 'OPEN' &&
+                       incoming().keys().hasAll(['reporterUid', 'venueId', 'photoId', 'reason', 'status', 'createdAt']) &&
+                       incoming().keys().hasOnly(['reporterUid', 'venueId', 'photoId', 'reason', 'details', 'status', 'createdAt']) &&
+                       isValidId(incoming().venueId) &&
+                       isValidId(incoming().photoId) &&
+                       incoming().reason is string && incoming().reason.size() >= 2 && incoming().reason.size() <= 80 &&
+                       (!('details' in incoming()) || (incoming().details is string && incoming().details.size() <= 400)) &&
+                       isValidTimestamp(incoming().createdAt);
+      allow update, delete: if false;
     }
 
     match /community_reviews/{reviewId} {

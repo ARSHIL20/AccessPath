@@ -87,11 +87,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.model.AccessibilityPassport
 import com.example.model.AccessibilityProfile
 import com.example.model.PassportProfile
@@ -134,6 +136,8 @@ fun UserProfileScreen(
     onNotificationsEnabledChanged: (Boolean) -> Unit = {},
     voiceGuidanceEnabled: Boolean = false,
     onVoiceGuidanceChanged: (Boolean) -> Unit = {},
+    autoPlayCarouselsEnabled: Boolean = true,
+    onAutoPlayCarouselsChanged: (Boolean) -> Unit = {},
     onOpenSavedTab: () -> Unit = {},
     onSelectPassportProfile: (String) -> Unit,
     onSetFamilyMode: (Boolean, Set<String>) -> Unit = { _, _ -> },
@@ -334,6 +338,14 @@ fun UserProfileScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
                     ) {
+                        val authUser = authSession as? AuthSessionState.Authenticated
+                        val displayedName = authUser?.displayName?.takeIf { it.isNotBlank() }
+                            ?: userProfile.fullName
+                        val displayedEmail = authUser?.email?.takeIf { it.isNotBlank() }
+                            ?: userProfile.email
+                        val displayedVerified = authUser?.isEmailVerified ?: userProfile.isEmailVerified
+                        val displayedPhotoUrl = authUser?.photoUrl?.takeIf { it.isNotBlank() }
+
                         Box(
                             modifier = Modifier
                                 .size(80.dp)
@@ -342,7 +354,7 @@ fun UserProfileScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = userProfile.fullName.split(" ")
+                                text = displayedName.split(" ")
                                     .mapNotNull { it.firstOrNull()?.toString() }
                                     .take(2)
                                     .joinToString("")
@@ -350,6 +362,16 @@ fun UserProfileScreen(
                                 style = MaterialTheme.typography.headlineLarge,
                                 color = Color.White
                             )
+                            if (displayedPhotoUrl != null) {
+                                AsyncImage(
+                                    model = displayedPhotoUrl,
+                                    contentDescription = "Profile photo of $displayedName",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(CircleShape)
+                                )
+                            }
                         }
 
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -358,11 +380,11 @@ fun UserProfileScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = userProfile.fullName,
+                                    text = displayedName,
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
-                                if (userProfile.isEmailVerified) {
+                                if (displayedVerified) {
                                     Icon(
                                         imageVector = Icons.Default.CheckCircle,
                                         contentDescription = "Verified Member",
@@ -371,11 +393,13 @@ fun UserProfileScreen(
                                     )
                                 }
                             }
-                            Text(
-                                text = userProfile.email,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            if (displayedEmail.isNotBlank()) {
+                                Text(
+                                    text = displayedEmail,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             if (userProfile.location.isNotBlank()) {
                                 Row(
                                     modifier = Modifier.padding(top = AppSpacing.xs),
@@ -876,6 +900,18 @@ fun UserProfileScreen(
                         )
                         HorizontalDivider()
                         PrivacyToggleRow(
+                            title = "Auto-Play Photo Sliders",
+                            subtitle = if (reducedMotionEnabled) {
+                                "Paused automatically while Reduced-Motion Mode is active."
+                            } else {
+                                "Automatically slide venue photographs every 3 seconds."
+                            },
+                            checked = autoPlayCarouselsEnabled && !reducedMotionEnabled,
+                            onCheckedChange = { if (!reducedMotionEnabled) onAutoPlayCarouselsChanged(it) },
+                            testTag = "setting_autoplay_carousels_switch"
+                        )
+                        HorizontalDivider()
+                        PrivacyToggleRow(
                             title = "Voice Guidance",
                             subtitle = "Prefer spoken summaries and turn-by-turn announcements.",
                             checked = voiceGuidanceEnabled,
@@ -1052,7 +1088,7 @@ fun UserProfileScreen(
             },
             text = {
                 Text(
-                    text = "Are you sure you want to log out of your account?",
+                    text = "Are you sure you want to log out of AccessPath?",
                     style = MaterialTheme.typography.bodyMedium
                 )
             },

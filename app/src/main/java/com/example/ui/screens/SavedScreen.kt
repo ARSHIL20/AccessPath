@@ -73,6 +73,10 @@ import com.example.ui.auth.AuthSessionState
 import com.example.ui.components.AccessPathScaffold
 import com.example.ui.theme.AppElevation
 import com.example.ui.theme.AppSpacing
+import androidx.compose.foundation.layout.aspectRatio
+import com.example.model.VenuePhoto
+import com.example.model.resolveCarouselPhotos
+import com.example.ui.components.VenueImageCarousel
 import com.example.ui.theme.computeAdaptiveLayoutSpec
 import java.util.Locale
 
@@ -96,6 +100,7 @@ fun SavedScreen(
     onAddChecklistItem: (placeId: String, label: String) -> Unit,
     onDeleteVisitPlan: (placeId: String) -> Unit,
     onExploreClick: () -> Unit,
+    venuePhotosByPlaceId: Map<String, List<VenuePhoto>> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     var editingPlanPlace by remember { mutableStateOf<PlaceWithStats?>(null) }
@@ -304,6 +309,7 @@ fun SavedScreen(
                         val isCompared = comparedPlaces.any { it.place.id == placeStats.place.id }
                         SavedPlaceCard(
                             placeStats = placeStats,
+                            remotePhotos = venuePhotosByPlaceId[placeStats.place.id].orEmpty(),
                             userProfile = userProfile,
                             isCompared = isCompared,
                             distanceLabel = distanceLabelFor(placeStats),
@@ -348,6 +354,7 @@ fun SavedScreen(
 @Composable
 private fun SavedPlaceCard(
     placeStats: PlaceWithStats,
+    remotePhotos: List<VenuePhoto> = emptyList(),
     userProfile: AccessibilityProfile,
     isCompared: Boolean,
     distanceLabel: String?,
@@ -359,6 +366,7 @@ private fun SavedPlaceCard(
 ) {
     val place = placeStats.place
     val score = placeStats.personalizedScore(userProfile)
+    val carouselPhotos = remember(place, remotePhotos) { place.resolveCarouselPhotos(remotePhotos) }
 
     Card(
         modifier = Modifier
@@ -370,12 +378,26 @@ private fun SavedPlaceCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = AppElevation.card)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(AppSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            VenueImageCarousel(
+                photos = carouselPhotos,
+                venueName = place.name,
+                autoPlayIntervalMs = 3000L,
+                showControls = true,
+                useThumbnails = true,
+                onPhotoClick = { onOpenDetails() },
+                onAddPhotoClick = onOpenDetails,
+                testTagPrefix = "saved_carousel_${place.id}",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(AppSpacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
+            ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top,
@@ -494,6 +516,7 @@ private fun SavedPlaceCard(
                     Text(if (placeStats.visitPlan == null) "Create Checklist" else "Edit Plan")
                 }
             }
+        }
         }
     }
 }

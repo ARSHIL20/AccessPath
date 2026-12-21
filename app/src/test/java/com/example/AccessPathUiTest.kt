@@ -332,7 +332,9 @@ class AccessPathUiTest {
     }
 
     @Test
-    fun `login screen renders Google Sign-In controls without disabled email password form`() {
+    fun `login screen renders complete auth controls and navigation links`() {
+        var signUpClicked = false
+        var forgotClicked = false
         var googleClicked = false
         composeRule.setContent {
             AccessPathTheme(darkTheme = true, reducedMotionOverride = true) {
@@ -341,7 +343,9 @@ class AccessPathUiTest {
                     errorMessage = null,
                     isFirebaseAvailable = true,
                     isGoogleSignInAvailable = true,
-                    onGoogleSignIn = { googleClicked = true }
+                    onGoogleSignIn = { googleClicked = true },
+                    onForgotPasswordClick = { forgotClicked = true },
+                    onSignUpClick = { signUpClicked = true }
                 )
             }
         }
@@ -350,10 +354,75 @@ class AccessPathUiTest {
         composeRule.onNodeWithTag("sign_in_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("login_logo_image").assertIsDisplayed()
         composeRule.onNodeWithTag("login_welcome_heading").assertIsDisplayed()
+        composeRule.onNodeWithTag("login_subtitle").assertIsDisplayed()
+        composeRule.onNodeWithTag("login_email_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("login_password_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("login_toggle_password").assertIsDisplayed()
+        composeRule.onNodeWithTag("login_forgot_password_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("login_submit_button").assertIsDisplayed()
         composeRule.onNodeWithTag("continue_with_google_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("login_email_input").assertDoesNotExist()
-        composeRule.onNodeWithTag("login_password_input").assertDoesNotExist()
+        composeRule.onNodeWithTag("login_go_to_signup_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("login_privacy_policy_link").assertIsDisplayed()
+        composeRule.onNodeWithTag("login_terms_link").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("login_forgot_password_button").performClick()
+        assertTrue(forgotClicked)
+        composeRule.onNodeWithTag("login_go_to_signup_button").performClick()
+        assertTrue(signUpClicked)
         composeRule.onNodeWithTag("continue_with_google_button").performClick()
         assertTrue(googleClicked)
+    }
+
+    @Test
+    fun `sign up screen renders required fields and provider disabled recovery banner`() {
+        var retried = false
+        composeRule.setContent {
+            AccessPathTheme(darkTheme = true, reducedMotionOverride = true) {
+                com.example.ui.screens.SignUpScreen(
+                    isBusy = false,
+                    errorMessage = "Email/Password sign-up is disabled for Firebase project gen-lang-client-0105447914.",
+                    isGoogleSignInAvailable = true,
+                    isEmailPasswordDisabled = true,
+                    firebaseProjectId = "gen-lang-client-0105447914",
+                    onCreateAccount = { _, _, _ -> },
+                    onGoogleSignIn = {},
+                    onLogInClick = {},
+                    onBack = {},
+                    onRetryEmailPassword = { retried = true },
+                    onDismissError = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("sign_up_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("provider_disabled_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("provider_disabled_google_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("open_firebase_console_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("retry_email_password_button").performClick()
+        assertTrue(retried)
+    }
+
+    @Test
+    fun `forgot password screen renders email input and reset controls`() {
+        var backClicked = false
+        composeRule.setContent {
+            AccessPathTheme(darkTheme = true, reducedMotionOverride = true) {
+                com.example.ui.screens.ForgotPasswordScreen(
+                    isBusy = false,
+                    errorMessage = null,
+                    onSendResetEmail = { _, _ -> },
+                    onReturnToLogin = { backClicked = true },
+                    onDismissError = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("forgot_password_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("forgot_email_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("forgot_submit_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("forgot_return_login_button").performClick()
+        assertTrue(backClicked)
     }
 }

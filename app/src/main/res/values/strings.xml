@@ -15,13 +15,15 @@
     <string name="welcome_title">AccessPath</string>
     <string name="welcome_subtitle">Discover step-free routes and accessible places.</string>
     <string name="login_welcome_heading">Welcome Back</string>
-    <string name="login_subtitle">Sign in or create your account with Google.</string>
+    <string name="login_subtitle">Sign in to explore accessible places.</string>
     <string name="login_no_account">Don\'t have an account?</string>
     <string name="action_get_started">Get started</string>
-    <string name="action_sign_in">Log In</string>
+    <string name="action_sign_in">Sign In</string>
     <string name="action_sign_up">Sign Up</string>
     <string name="action_create_account">Create Account</string>
     <string name="action_forgot_password">Forgot Password?</string>
+    <string name="label_privacy_policy">Privacy Policy</string>
+    <string name="label_terms_of_service">Terms of Service</string>
     <string name="action_send_reset">Send Reset Link</string>
     <string name="action_continue_guest">Continue as Guest</string>
     <string name="action_skip">Skip</string>
@@ -47,7 +49,7 @@
 
     <!-- Logout Dialog -->
     <string name="logout_dialog_title">Log out of AccessPath?</string>
-    <string name="logout_dialog_message">Are you sure you want to log out of your account?</string>
+    <string name="logout_dialog_message">Are you sure you want to log out of AccessPath?</string>
     <string name="action_cancel">Cancel</string>
 
     <!-- Common Actions & States -->

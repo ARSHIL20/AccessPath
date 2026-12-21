@@ -80,6 +80,12 @@ import com.example.model.AppCity
 import com.example.model.PlaceWithStats
 import com.example.model.SuitabilityStatus
 import com.example.model.SupportedCities
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.outlined.Directions
+import com.example.model.VenuePhoto
+import com.example.model.resolveCarouselPhotos
+import com.example.ui.components.VenueImageCarousel
+import com.example.ui.components.launchWalkingDirections
 import com.example.model.resolveImageRes
 import com.example.ui.auth.AuthSessionState
 import com.example.ui.components.AccessPathBottomSheet
@@ -127,6 +133,8 @@ fun HomeScreen(
     onOpenProfileTab: () -> Unit,
     onOpenNotifications: () -> Unit,
     onPlaceSelected: (String) -> Unit,
+    venuePhotosByPlaceId: Map<String, List<VenuePhoto>> = emptyMap(),
+    onToggleBookmark: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -603,8 +611,10 @@ fun HomeScreen(
                 items(featuredPlaces, key = { "feat_${it.place.id}" }) { placeStats ->
                     HomePreviewPlaceCard(
                         placeStats = placeStats,
+                        remotePhotos = venuePhotosByPlaceId[placeStats.place.id].orEmpty(),
                         distanceLabel = distanceLabelFor(placeStats),
-                        onClick = { onPlaceSelected(placeStats.place.id) }
+                        onClick = { onPlaceSelected(placeStats.place.id) },
+                        onToggleBookmark = { onToggleBookmark(placeStats.place.id) }
                     )
                 }
             }
@@ -797,78 +807,120 @@ private fun QuickActionTile(
 @Composable
 private fun HomePreviewPlaceCard(
     placeStats: PlaceWithStats,
+    remotePhotos: List<VenuePhoto> = emptyList(),
     distanceLabel: String?,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onToggleBookmark: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val reducedMotion = LocalReducedMotion.current
     val place = placeStats.place
-    val photoRes = remember(place.id, place.imageDrawableRes, place.category) { place.resolveImageRes() }
+    val carouselPhotos = remember(place, remotePhotos) {
+        place.resolveCarouselPhotos(remotePhotos)
+    }
 
     Card(
         onClick = onClick,
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("home_preview_card_${place.id}")
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(AppSpacing.md),
-            horizontalArrangement = Arrangement.spacedBy(AppSpacing.md),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(photoRes)
-                    .crossfade(!reducedMotion)
-                    .build(),
-                contentDescription = stringResource(R.string.cd_venue_photo, place.name),
-                placeholder = painterResource(id = R.drawable.img_public_library_1791713499087),
-                error = painterResource(id = R.drawable.img_public_library_1791713499087),
-                contentScale = ContentScale.Crop,
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // 16:9 automatic photo carousel with category & bookmark overlays
+            Box(
                 modifier = Modifier
-                    .size(88.dp)
-                    .aspectRatio(1f)
-                    .clip(RoundedCornerShape(14.dp))
-            )
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+            ) {
+                VenueImageCarousel(
+                    photos = carouselPhotos,
+                    venueName = place.name,
+                    autoPlayIntervalMs = 3000L,
+                    showControls = true,
+                    showArrows = false,
+                    showCategoryBadge = false,
+                    useThumbnails = true,
+                    onPhotoClick = { onClick() },
+                    onAddPhotoClick = onClick,
+                    testTagPrefix = "home_carousel_${place.id}",
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.88f),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        text = place.category,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.85f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                ) {
+                    IconButton(
+                        onClick = onToggleBookmark,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("home_bookmark_${place.id}")
+                    ) {
+                        Icon(
+                            imageVector = if (place.isBookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                            contentDescription = if (place.isBookmarked) "Remove ${place.name} from saved" else "Save ${place.name}",
+                            tint = if (place.isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
 
             Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(AppSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = place.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = buildString {
-                        append(place.category)
-                        if (!distanceLabel.isNullOrBlank()) {
-                            append(" • ")
-                            append(distanceLabel)
-                        }
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
                 ) {
-                    placeStats.canIVisit?.let { assessment ->
-                        AccessPathStatusBadge(
-                            status = assessment.status,
-                            matchPercentage = assessment.matchPercentage
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = place.name,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = buildString {
+                                append(place.address.ifBlank { place.neighborhood })
+                                if (!distanceLabel.isNullOrBlank()) {
+                                    append(" • ")
+                                    append(distanceLabel)
+                                }
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Row(
@@ -879,13 +931,89 @@ private fun HomePreviewPlaceCard(
                             imageVector = Icons.Filled.Star,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = String.format(Locale.US, "%.1f", placeStats.overallScore),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
+                    }
+                }
+
+                // Accessibility status badge & compact supported feature icons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    placeStats.canIVisit?.let { assessment ->
+                        AccessPathStatusBadge(
+                            status = assessment.status,
+                            matchPercentage = assessment.matchPercentage
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        place.supportedTags.take(4).forEach { tag ->
+                            Icon(
+                                imageVector = tag.icon,
+                                contentDescription = tag.shortName,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Action row: View Details + Directions
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 42.dp)
+                            .clickable(onClick = onClick)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "View Details",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier
+                            .heightIn(min = 42.dp)
+                            .clickable { launchWalkingDirections(context, place) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Directions,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Directions",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
             }

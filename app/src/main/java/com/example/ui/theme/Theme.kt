@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 val LocalReducedMotion = staticCompositionLocalOf { false }
 val LocalIsDarkTheme = staticCompositionLocalOf { true }
 val LocalHighContrast = staticCompositionLocalOf { false }
+val LocalAutoPlayCarousels = staticCompositionLocalOf { true }
 
 private val DarkColorScheme = darkColorScheme(
     primary = NeonGreenPrimary,
@@ -111,6 +112,7 @@ fun AccessPathTheme(
     highContrast: Boolean = false,
     dynamicColor: Boolean = false,
     reducedMotionOverride: Boolean? = null,
+    autoPlayCarousels: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -141,7 +143,8 @@ fun AccessPathTheme(
     CompositionLocalProvider(
         LocalReducedMotion provides reducedMotion,
         LocalIsDarkTheme provides darkTheme,
-        LocalHighContrast provides highContrast
+        LocalHighContrast provides highContrast,
+        LocalAutoPlayCarousels provides (autoPlayCarousels && !reducedMotion)
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

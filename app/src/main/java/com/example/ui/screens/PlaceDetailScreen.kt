@@ -111,6 +111,12 @@ import com.example.ui.theme.AppSpacing
 import com.example.ui.theme.ScoreChallenging
 import com.example.ui.theme.ScoreExcellent
 import com.example.ui.theme.ScoreGood
+import androidx.compose.material.icons.outlined.AddAPhoto
+import com.example.model.PendingPhotoUpload
+import com.example.model.VenuePhoto
+import com.example.model.resolveCarouselPhotos
+import com.example.ui.components.AddPhotosSheet
+import com.example.ui.components.VenueImageCarousel
 import com.example.ui.theme.ScoreModerate
 import java.util.Locale
 
@@ -163,6 +169,15 @@ fun PlaceDetailScreen(
     onAddChecklistItem: (String) -> Unit = {},
     onToggleChecklistItem: (String) -> Unit = {},
     onDeleteVisitPlan: () -> Unit = {},
+    remotePhotos: List<VenuePhoto> = emptyList(),
+    addPhotosDrafts: List<PendingPhotoUpload> = emptyList(),
+    isUploadingPhotos: Boolean = false,
+    photoUploadMessage: String? = null,
+    onAddPhotosDraftsChange: (List<PendingPhotoUpload>) -> Unit = {},
+    onUploadAddPhotos: () -> Unit = {},
+    onRetryAddPhoto: (String) -> Unit = {},
+    onCancelAddPhoto: (String) -> Unit = {},
+    onClearAddPhotosDrafts: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler { onBackClicked() }
@@ -172,14 +187,13 @@ fun PlaceDetailScreen(
     var showReviewSheet by remember { mutableStateOf(false) }
     var showBarrierSheet by remember { mutableStateOf(false) }
     var showVisitPlanSheet by remember { mutableStateOf(false) }
+    var showAddPhotosSheet by remember { mutableStateOf(false) }
     var selectedReviewFilter by remember { mutableStateOf("All") }
     var showAllAmenities by remember { mutableStateOf(false) }
     var quickStepSubmitted by remember(placeStats.place.id) { mutableStateOf(false) }
 
     val place = placeStats.place
-    val photos = remember(place) { place.resolveImagesList() }
-    var currentPhotoIndex by remember(place.id) { mutableIntStateOf(0) }
-    val safePhotoIndex = currentPhotoIndex.coerceIn(0, (photos.size - 1).coerceAtLeast(0))
+    val carouselPhotos = remember(place, remotePhotos) { place.resolveCarouselPhotos(remotePhotos) }
 
     val personalizedScore = placeStats.personalizedScore(selectedProfile)
     val personalizedBadgeLabel = placeStats.personalizedBadgeLabel(selectedProfile)
@@ -433,122 +447,83 @@ fun PlaceDetailScreen(
                 }
             }
 
-            // 1. Photo gallery with manual controls only
+            // 1. Smart automatic venue photo carousel + Add Photos button
             item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("detail_photo_gallery"),
-                    shape = MaterialTheme.shapes.large,
-                    elevation = CardDefaults.cardElevation(defaultElevation = AppElevation.card)
-                ) {
-                    Box(
+                Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+                    Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(16f / 9f)
+                            .testTag("detail_photo_gallery"),
+                        shape = MaterialTheme.shapes.large,
+                        elevation = CardDefaults.cardElevation(defaultElevation = AppElevation.card)
                     ) {
-                        val currentPhoto = photos.getOrElse(safePhotoIndex) { photos.first() }
-                        AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(currentPhoto)
-                                .crossfade(false)
-                                .build(),
-                            placeholder = painterResource(id = R.drawable.img_historic_arcade_1791716947902),
-                            error = painterResource(id = R.drawable.img_historic_arcade_1791716947902),
-                            contentDescription = "Photo of ${place.name} (${safePhotoIndex + 1} of ${photos.size}). Tap for full screen.",
-                            contentScale = ContentScale.Crop,
+                        Box(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .clickable { onOpenPhotoGallery(safePhotoIndex) }
-                        )
-
-                        Surface(
-                            shape = MaterialTheme.shapes.extraSmall,
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(AppSpacing.md)
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 9f)
                         ) {
-                            Text(
-                                text = place.category,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = AppSpacing.sm, vertical = AppSpacing.xs)
+                            VenueImageCarousel(
+                                photos = carouselPhotos,
+                                venueName = place.name,
+                                autoPlayIntervalMs = 3000L,
+                                showControls = true,
+                                showArrows = true,
+                                showCategoryBadge = true,
+                                useThumbnails = false,
+                                onPhotoClick = { idx -> onOpenPhotoGallery(idx) },
+                                onAddPhotoClick = { showAddPhotosSheet = true },
+                                testTagPrefix = "detail_carousel",
+                                prevArrowTestTag = "detail_prev_photo",
+                                nextArrowTestTag = "detail_next_photo",
+                                modifier = Modifier.fillMaxSize()
                             )
-                        }
 
-                        Surface(
-                            shape = MaterialTheme.shapes.extraSmall,
-                            color = Color.Black.copy(alpha = 0.7f),
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(AppSpacing.md)
-                        ) {
-                            Text(
-                                text = "${safePhotoIndex + 1} / ${photos.size}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = AppSpacing.sm, vertical = AppSpacing.xs)
-                            )
-                        }
-
-                        if (photos.size > 1) {
-                            IconButton(
-                                onClick = {
-                                    currentPhotoIndex = if (safePhotoIndex == 0) photos.lastIndex else safePhotoIndex - 1
-                                },
+                            Surface(
+                                shape = MaterialTheme.shapes.extraSmall,
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
                                 modifier = Modifier
-                                    .align(Alignment.CenterStart)
-                                    .padding(AppSpacing.sm)
-                                    .size(AppSpacing.minTouchTarget)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.55f))
-                                    .testTag("detail_prev_photo")
+                                    .align(Alignment.TopStart)
+                                    .padding(AppSpacing.md)
                             ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                    contentDescription = "Previous photo",
-                                    tint = Color.White
+                                Text(
+                                    text = place.category,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = AppSpacing.sm, vertical = AppSpacing.xs)
                                 )
                             }
+                        }
+                    }
 
-                            IconButton(
-                                onClick = {
-                                    currentPhotoIndex = (safePhotoIndex + 1) % photos.size
-                                },
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = { showAddPhotosSheet = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = AppSpacing.minTouchTarget)
+                                .testTag("detail_add_photos_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AddAPhoto,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Add Photos", color = MaterialTheme.colorScheme.onSurface)
+                        }
+                        if (carouselPhotos.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = { onOpenPhotoGallery(0) },
                                 modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .padding(AppSpacing.sm)
-                                    .size(AppSpacing.minTouchTarget)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.55f))
-                                    .testTag("detail_next_photo")
+                                    .heightIn(min = AppSpacing.minTouchTarget)
+                                    .testTag("detail_open_gallery_button")
                             ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = "Next photo",
-                                    tint = Color.White
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(bottom = AppSpacing.md),
-                                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                photos.indices.forEach { idx ->
-                                    val isCurrent = idx == safePhotoIndex
-                                    Box(
-                                        modifier = Modifier
-                                            .height(8.dp)
-                                            .width(if (isCurrent) 24.dp else 8.dp)
-                                            .clip(CircleShape)
-                                            .background(if (isCurrent) Color.White else Color.White.copy(alpha = 0.55f))
-                                            .clickable { currentPhotoIndex = idx }
-                                    )
-                                }
+                                Text("View All (${carouselPhotos.size})")
                             }
                         }
                     }
@@ -1219,6 +1194,24 @@ fun PlaceDetailScreen(
             onSubmitReview = { author, role, stepFree, lifts, washrooms, seating, signs, comment ->
                 onSubmitReview(author, role, stepFree, lifts, washrooms, seating, signs, comment)
                 showReviewSheet = false
+            }
+        )
+    }
+
+    if (showAddPhotosSheet) {
+        AddPhotosSheet(
+            venueName = place.name,
+            existingPhotoCount = carouselPhotos.size,
+            drafts = addPhotosDrafts,
+            isUploading = isUploadingPhotos,
+            statusMessage = photoUploadMessage,
+            onDraftsChange = onAddPhotosDraftsChange,
+            onUploadClick = onUploadAddPhotos,
+            onRetryPhoto = onRetryAddPhoto,
+            onCancelPhoto = onCancelAddPhoto,
+            onDismiss = {
+                showAddPhotosSheet = false
+                onClearAddPhotosDrafts()
             }
         )
     }

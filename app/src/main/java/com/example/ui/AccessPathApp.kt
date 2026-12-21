@@ -63,17 +63,17 @@ import com.example.ui.auth.AuthEntryDestination
 import com.example.ui.auth.AuthSessionState
 import com.example.ui.auth.StartupAuthState
 import com.example.ui.screens.ExploreScreen
+import com.example.ui.screens.ForgotPasswordScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MapScreen
 import com.example.ui.screens.NotificationsScreen
-import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.PhotoGalleryScreen
 import com.example.ui.screens.PlaceDetailScreen
 import com.example.ui.screens.SavedScreen
 import com.example.ui.screens.SignInScreen
+import com.example.ui.screens.SignUpScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.UserProfileScreen
-import com.example.ui.screens.WelcomeScreen
 import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.computeAdaptiveLayoutSpec
 
@@ -115,6 +115,8 @@ fun AccessPathApp(
     onNotificationsEnabledChanged: (Boolean) -> Unit = {},
     voiceGuidanceEnabled: Boolean = false,
     onVoiceGuidanceChanged: (Boolean) -> Unit = {},
+    autoPlayCarouselsEnabled: Boolean = true,
+    onAutoPlayCarouselsChanged: (Boolean) -> Unit = {},
     initialEntryDestination: AuthEntryDestination? = null,
     modifier: Modifier = Modifier
 ) {
@@ -125,7 +127,7 @@ fun AccessPathApp(
     val effectiveEntry = initialEntryDestination ?: vmEntryDestination
     val isAuthBusy by viewModel.isAuthBusy.collectAsStateWithLifecycle()
     val authMessage by viewModel.authMessage.collectAsStateWithLifecycle()
-    val accessibilityProfile by viewModel.selectedProfile.collectAsStateWithLifecycle()
+    val isEmailPasswordDisabled by viewModel.isEmailPasswordProviderDisabled.collectAsStateWithLifecycle()
     val reducedMotion = LocalReducedMotion.current
 
     // Run startup Firebase initialization and auth check once per cold process launch
@@ -152,33 +154,50 @@ fun AccessPathApp(
                 )
             }
 
-            AuthEntryDestination.WELCOME -> {
-                WelcomeScreen(
-                    onGetStarted = { viewModel.navigateAuthEntry(AuthEntryDestination.ONBOARDING) },
-                    onSignInClick = { viewModel.navigateAuthEntry(AuthEntryDestination.SIGN_IN) },
-                    onContinueGuest = { viewModel.continueAsGuest() },
-                    modifier = modifier
-                )
-            }
-
-            AuthEntryDestination.ONBOARDING -> {
-                OnboardingScreen(
-                    selectedProfile = accessibilityProfile,
-                    onSelectProfile = viewModel::setSelectedProfile,
-                    onFinish = { viewModel.navigateAuthEntry(AuthEntryDestination.SIGN_IN) },
-                    onSkip = { viewModel.navigateAuthEntry(AuthEntryDestination.SIGN_IN) },
-                    onBack = { viewModel.navigateAuthEntry(AuthEntryDestination.SIGN_IN) },
-                    modifier = modifier
-                )
-            }
-
             AuthEntryDestination.SIGN_IN -> {
                 SignInScreen(
                     isBusy = isAuthBusy,
                     errorMessage = authMessage,
                     isFirebaseAvailable = viewModel.isFirebaseAuthAvailable,
                     isGoogleSignInAvailable = viewModel.isGoogleSignInAvailable,
+                    isEmailPasswordDisabled = isEmailPasswordDisabled,
+                    firebaseProjectId = viewModel.firebaseProjectId,
+                    onEmailPasswordSignIn = viewModel::signInWithEmailPassword,
                     onGoogleSignIn = { viewModel.signInWithGoogle(context) },
+                    onForgotPasswordClick = { viewModel.navigateAuthEntry(AuthEntryDestination.FORGOT_PASSWORD) },
+                    onSignUpClick = { viewModel.navigateAuthEntry(AuthEntryDestination.SIGN_UP) },
+                    onRetryEmailPassword = viewModel::retryEmailPasswordAuth,
+                    onDismissError = viewModel::clearAuthMessage,
+                    modifier = modifier
+                )
+            }
+
+            AuthEntryDestination.SIGN_UP -> {
+                SignUpScreen(
+                    isBusy = isAuthBusy,
+                    errorMessage = authMessage,
+                    isGoogleSignInAvailable = viewModel.isGoogleSignInAvailable,
+                    isEmailPasswordDisabled = isEmailPasswordDisabled,
+                    firebaseProjectId = viewModel.firebaseProjectId,
+                    onCreateAccount = viewModel::signUpWithEmailPassword,
+                    onGoogleSignIn = { viewModel.signInWithGoogle(context) },
+                    onLogInClick = { viewModel.navigateAuthEntry(AuthEntryDestination.SIGN_IN) },
+                    onBack = { viewModel.navigateAuthEntry(AuthEntryDestination.SIGN_IN) },
+                    onRetryEmailPassword = viewModel::retryEmailPasswordAuth,
+                    onDismissError = viewModel::clearAuthMessage,
+                    modifier = modifier
+                )
+            }
+
+            AuthEntryDestination.FORGOT_PASSWORD -> {
+                ForgotPasswordScreen(
+                    isBusy = isAuthBusy,
+                    errorMessage = authMessage,
+                    isEmailPasswordDisabled = isEmailPasswordDisabled,
+                    firebaseProjectId = viewModel.firebaseProjectId,
+                    onSendResetEmail = viewModel::sendPasswordResetEmail,
+                    onReturnToLogin = { viewModel.navigateAuthEntry(AuthEntryDestination.SIGN_IN) },
+                    onRetryEmailPassword = viewModel::retryEmailPasswordAuth,
                     onDismissError = viewModel::clearAuthMessage,
                     modifier = modifier
                 )
@@ -202,6 +221,8 @@ fun AccessPathApp(
                     onNotificationsEnabledChanged = onNotificationsEnabledChanged,
                     voiceGuidanceEnabled = voiceGuidanceEnabled,
                     onVoiceGuidanceChanged = onVoiceGuidanceChanged,
+                    autoPlayCarouselsEnabled = autoPlayCarouselsEnabled,
+                    onAutoPlayCarouselsChanged = onAutoPlayCarouselsChanged,
                     modifier = modifier
                 )
             }
@@ -227,6 +248,8 @@ private fun MainAppScaffold(
     onNotificationsEnabledChanged: (Boolean) -> Unit,
     voiceGuidanceEnabled: Boolean,
     onVoiceGuidanceChanged: (Boolean) -> Unit,
+    autoPlayCarouselsEnabled: Boolean,
+    onAutoPlayCarouselsChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -320,6 +343,8 @@ private fun MainAppScaffold(
                         onNotificationsEnabledChanged = onNotificationsEnabledChanged,
                         voiceGuidanceEnabled = voiceGuidanceEnabled,
                         onVoiceGuidanceChanged = onVoiceGuidanceChanged,
+                        autoPlayCarouselsEnabled = autoPlayCarouselsEnabled,
+                        onAutoPlayCarouselsChanged = onAutoPlayCarouselsChanged,
                         onNavigatePrimary = ::navigateToPrimaryTab,
                         onOpenPlaceDetail = ::navigateToPlaceDetail,
                         onOpenPhotoGallery = { placeId, index ->
@@ -452,6 +477,8 @@ private fun AccessPathNavHost(
     onNotificationsEnabledChanged: (Boolean) -> Unit,
     voiceGuidanceEnabled: Boolean,
     onVoiceGuidanceChanged: (Boolean) -> Unit,
+    autoPlayCarouselsEnabled: Boolean,
+    onAutoPlayCarouselsChanged: (Boolean) -> Unit,
     onNavigatePrimary: (PrimaryTab) -> Unit,
     onOpenPlaceDetail: (String) -> Unit,
     onOpenPhotoGallery: (String, Int) -> Unit,
@@ -478,6 +505,7 @@ private fun AccessPathNavHost(
             val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
             val accessibilityProfile by viewModel.selectedProfile.collectAsStateWithLifecycle()
             val activePassportProfile by viewModel.activePassportProfile.collectAsStateWithLifecycle()
+            val venuePhotosByPlaceId by viewModel.venuePhotosByPlaceId.collectAsStateWithLifecycle()
 
             HomeScreen(
                 allCityPlaces = cityPlaces,
@@ -500,7 +528,9 @@ private fun AccessPathNavHost(
                 onOpenSavedTab = { onNavigatePrimary(PrimaryTab.SAVED) },
                 onOpenProfileTab = { onNavigatePrimary(PrimaryTab.PROFILE) },
                 onOpenNotifications = onOpenNotifications,
-                onPlaceSelected = onOpenPlaceDetail
+                onPlaceSelected = onOpenPlaceDetail,
+                venuePhotosByPlaceId = venuePhotosByPlaceId,
+                onToggleBookmark = viewModel::toggleBookmark
             )
         }
 
@@ -519,6 +549,7 @@ private fun AccessPathNavHost(
             val isSubmittingPlace by viewModel.isSubmittingPlace.collectAsStateWithLifecycle()
             val askQueryResult by viewModel.askQueryResult.collectAsStateWithLifecycle()
             val isAskLoading by viewModel.isAskLoading.collectAsStateWithLifecycle()
+            val venuePhotosByPlaceId by viewModel.venuePhotosByPlaceId.collectAsStateWithLifecycle()
 
             ExploreScreen(
                 places = filteredPlaces,
@@ -561,7 +592,14 @@ private fun AccessPathNavHost(
                         hours = hours,
                         onCreated = { newId -> onOpenPlaceDetail(newId) }
                     )
-                }
+                },
+                onAddPlaceFromForm = { payload ->
+                    viewModel.addPlaceFromForm(
+                        payload = payload,
+                        onCreated = { newId -> onOpenPlaceDetail(newId) }
+                    )
+                },
+                venuePhotosByPlaceId = venuePhotosByPlaceId
             )
         }
 
@@ -606,6 +644,7 @@ private fun AccessPathNavHost(
             val comparedPlaces by viewModel.comparedPlaces.collectAsStateWithLifecycle()
             val accessibilityProfile by viewModel.selectedProfile.collectAsStateWithLifecycle()
             val transientNotice by viewModel.transientNotice.collectAsStateWithLifecycle()
+            val venuePhotosByPlaceId by viewModel.venuePhotosByPlaceId.collectAsStateWithLifecycle()
 
             SavedScreen(
                 savedPlaces = savedPlaces,
@@ -626,7 +665,8 @@ private fun AccessPathNavHost(
                 onToggleChecklistItem = viewModel::toggleChecklistItem,
                 onAddChecklistItem = viewModel::addChecklistItem,
                 onDeleteVisitPlan = viewModel::deleteVisitPlan,
-                onExploreClick = { onNavigatePrimary(PrimaryTab.EXPLORE) }
+                onExploreClick = { onNavigatePrimary(PrimaryTab.EXPLORE) },
+                venuePhotosByPlaceId = venuePhotosByPlaceId
             )
         }
 
@@ -652,6 +692,8 @@ private fun AccessPathNavHost(
                 onNotificationsEnabledChanged = onNotificationsEnabledChanged,
                 voiceGuidanceEnabled = voiceGuidanceEnabled,
                 onVoiceGuidanceChanged = onVoiceGuidanceChanged,
+                autoPlayCarouselsEnabled = autoPlayCarouselsEnabled,
+                onAutoPlayCarouselsChanged = onAutoPlayCarouselsChanged,
                 onOpenSavedTab = { onNavigatePrimary(PrimaryTab.SAVED) },
                 onSelectPassportProfile = viewModel::selectPassportProfile,
                 onSetFamilyMode = viewModel::setFamilyMode,
@@ -688,13 +730,19 @@ private fun AccessPathNavHost(
             )
         ) { entry ->
             val allPlaces by viewModel.allPlaces.collectAsStateWithLifecycle()
+            val venuePhotosByPlaceId by viewModel.venuePhotosByPlaceId.collectAsStateWithLifecycle()
             val placeId = entry.arguments?.getString("placeId").orEmpty()
             val initialIndex = entry.arguments?.getInt("initialIndex") ?: 0
             val placeStats = allPlaces.find { it.place.id == placeId }
             if (placeStats != null) {
+                LaunchedEffect(placeId) {
+                    viewModel.ensureVenuePhotosObserved(placeId)
+                }
                 PhotoGalleryScreen(
                     placeStats = placeStats,
                     initialIndex = initialIndex,
+                    remotePhotos = venuePhotosByPlaceId[placeId].orEmpty(),
+                    onReportPhoto = viewModel::reportVenuePhoto,
                     onClose = { navController.popBackStack() }
                 )
             }
@@ -713,10 +761,17 @@ private fun AccessPathNavHost(
             val isSubmittingReview by viewModel.isSubmittingReview.collectAsStateWithLifecycle()
             val isSubmittingBarrier by viewModel.isSubmittingBarrier.collectAsStateWithLifecycle()
             val transientNotice by viewModel.transientNotice.collectAsStateWithLifecycle()
+            val venuePhotosByPlaceId by viewModel.venuePhotosByPlaceId.collectAsStateWithLifecycle()
+            val addPhotosDrafts by viewModel.addPhotosDrafts.collectAsStateWithLifecycle()
+            val isUploadingPhotos by viewModel.isUploadingPhotos.collectAsStateWithLifecycle()
+            val photoUploadMessage by viewModel.photoUploadMessage.collectAsStateWithLifecycle()
 
             val placeId = entry.arguments?.getString("placeId").orEmpty()
             val placeStats = allPlaces.find { it.place.id == placeId }
             if (placeStats != null) {
+                LaunchedEffect(placeId) {
+                    viewModel.ensureVenuePhotosObserved(placeId)
+                }
                 val showAlternatives = placeStats.canIVisit?.status == SuitabilityStatus.DOES_NOT_MEET_ESSENTIALS ||
                     placeStats.canIVisit?.status == SuitabilityStatus.INSUFFICIENT_INFO
                 val smartAlternatives = if (showAlternatives) {
@@ -784,7 +839,16 @@ private fun AccessPathNavHost(
                     onToggleChecklistItem = { itemId ->
                         viewModel.toggleChecklistItem(placeId, itemId)
                     },
-                    onDeleteVisitPlan = { viewModel.deleteVisitPlan(placeId) }
+                    onDeleteVisitPlan = { viewModel.deleteVisitPlan(placeId) },
+                    remotePhotos = venuePhotosByPlaceId[placeId].orEmpty(),
+                    addPhotosDrafts = addPhotosDrafts,
+                    isUploadingPhotos = isUploadingPhotos,
+                    photoUploadMessage = photoUploadMessage,
+                    onAddPhotosDraftsChange = viewModel::updateAddPhotosDrafts,
+                    onUploadAddPhotos = { viewModel.uploadPendingPhotosForVenue(placeId) },
+                    onRetryAddPhoto = { localId -> viewModel.retrySinglePhotoUpload(placeId, localId) },
+                    onCancelAddPhoto = viewModel::cancelSinglePhotoUpload,
+                    onClearAddPhotosDrafts = viewModel::clearAddPhotosDrafts
                 )
             }
         }

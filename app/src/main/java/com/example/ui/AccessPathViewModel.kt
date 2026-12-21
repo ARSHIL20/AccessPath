@@ -9,7 +9,9 @@ import com.example.data.AskAccessPathResult
 import com.example.data.GeminiAiService
 import com.example.data.UserProfileRepository
 import com.example.data.local.AccessPathDatabase
+import com.example.data.remote.FirebaseStoragePhotoRepository
 import com.example.data.remote.FirestoreSyncRepository
+import com.example.model.AddVenueFormPayload
 import com.example.model.AccessibilityCategory
 import com.example.model.AccessibilityPassport
 import com.example.model.AccessibilityProfile
@@ -17,6 +19,8 @@ import com.example.model.AppCity
 import com.example.model.BarrierSeverity
 import com.example.model.JourneyStageType
 import com.example.model.PassportProfile
+import com.example.model.PendingPhotoUpload
+import com.example.model.PhotoUploadStatus
 import com.example.model.PlaceWithStats
 import com.example.model.PrivacyPreferences
 import com.example.model.RequirementKey
@@ -24,6 +28,7 @@ import com.example.model.SuitabilityStatus
 import com.example.model.SupportedCities
 import com.example.model.UserProfile
 import com.example.model.VenueCategoryFilter
+import com.example.model.VenuePhoto
 import com.example.model.VisitChecklistItem
 import com.example.security.SecureVault
 import com.example.ui.auth.AuthEntryDestination
@@ -61,7 +66,8 @@ class AccessPathViewModel(
     private val repository: AccessPathRepository = AccessPathRepository(),
     private val profileRepository: UserProfileRepository = UserProfileRepository(),
     private val secureVault: SecureVault? = null,
-    private val authRepository: AuthRepository? = null
+    private val authRepository: AuthRepository? = null,
+    private val photoRepository: FirebaseStoragePhotoRepository? = null
 ) : ViewModel() {
 
     private val _selectedCity = MutableStateFlow(
@@ -149,6 +155,22 @@ class AccessPathViewModel(
     private val _transientNotice = MutableStateFlow<String?>(null)
     val transientNotice: StateFlow<String?> = _transientNotice.asStateFlow()
 
+    // Venue photos state (cloud-synced from Firestore + Firebase Storage)
+    private val _venuePhotosByPlaceId = MutableStateFlow<Map<String, List<VenuePhoto>>>(emptyMap())
+    val venuePhotosByPlaceId: StateFlow<Map<String, List<VenuePhoto>>> = _venuePhotosByPlaceId.asStateFlow()
+
+    private val _addPhotosDrafts = MutableStateFlow<List<PendingPhotoUpload>>(emptyList())
+    val addPhotosDrafts: StateFlow<List<PendingPhotoUpload>> = _addPhotosDrafts.asStateFlow()
+
+    private val _isUploadingPhotos = MutableStateFlow(false)
+    val isUploadingPhotos: StateFlow<Boolean> = _isUploadingPhotos.asStateFlow()
+
+    private val _photoUploadMessage = MutableStateFlow<String?>(null)
+    val photoUploadMessage: StateFlow<String?> = _photoUploadMessage.asStateFlow()
+
+    private val venuePhotoListeners = mutableMapOf<String, Job>()
+    private var recentPhotosJob: Job? = null
+
     // Auth flows (fallback gracefully to guest/main when authRepository is null in isolated unit tests)
     val authSession: StateFlow<AuthSessionState> = authRepository?.sessionState
         ?: MutableStateFlow(AuthSessionState.Guest)
@@ -170,6 +192,12 @@ class AccessPathViewModel(
 
     val isGoogleSignInAvailable: Boolean
         get() = authRepository?.isGoogleSignInAvailable ?: false
+
+    val isEmailPasswordProviderDisabled: StateFlow<Boolean> =
+        authRepository?.isEmailPasswordProviderDisabled ?: MutableStateFlow(false)
+
+    val firebaseProjectId: String?
+        get() = authRepository?.firebaseProjectId
 
     // Accessibility Passport & User Profile
     val accessibilityPassport: StateFlow<AccessibilityPassport> = profileRepository.accessibilityPassport
@@ -287,10 +315,12 @@ class AccessPathViewModel(
                                 email = session.email,
                                 isVerified = session.isEmailVerified
                             )
+                            startRecentPhotosListener()
                         }
                         AuthSessionState.Guest -> {
                             repository.bindAuthenticatedUser(null)
                             profileRepository.bindAuthenticatedUser(null, null, null, false)
+                            recentPhotosJob?.cancel()
                         }
                     }
                 }
@@ -301,6 +331,9 @@ class AccessPathViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        recentPhotosJob?.cancel()
+        venuePhotoListeners.values.forEach { it.cancel() }
+        venuePhotoListeners.clear()
         authRepository?.cleanup()
     }
 
@@ -654,6 +687,218 @@ class AccessPathViewModel(
         }
     }
 
+    fun addPlaceFromForm(
+        payload: AddVenueFormPayload,
+        onCreated: (String) -> Unit = {}
+    ) {
+        if (_isSubmittingPlace.value) return
+        viewModelScope.launch {
+            _isSubmittingPlace.value = true
+            try {
+                val newPlace = repository.addNewPlaceFromForm(
+                    payload = payload,
+                    cityId = _selectedCity.value.id
+                )
+                if (payload.pendingPhotos.isNotEmpty()) {
+                    _addPhotosDrafts.value = payload.pendingPhotos
+                    val uploadSummary = uploadPhotoBatchInternal(
+                        venueId = newPlace.id,
+                        drafts = payload.pendingPhotos,
+                        startingOrder = 0
+                    )
+                    _transientNotice.value = uploadSummary
+                } else {
+                    _transientNotice.value = "Venue added to AccessPath."
+                }
+                onCreated(newPlace.id)
+            } finally {
+                _isSubmittingPlace.value = false
+            }
+        }
+    }
+
+    private fun startRecentPhotosListener() {
+        val repo = photoRepository ?: return
+        recentPhotosJob?.cancel()
+        recentPhotosJob = viewModelScope.launch {
+            repo.observeRecentCommunityPhotos().collect { grouped ->
+                _venuePhotosByPlaceId.value = _venuePhotosByPlaceId.value.toMutableMap().apply {
+                    grouped.forEach { (venueId, list) -> put(venueId, list) }
+                }
+            }
+        }
+    }
+
+    fun ensureVenuePhotosObserved(venueId: String) {
+        val repo = photoRepository ?: return
+        if (venuePhotoListeners.containsKey(venueId)) return
+        venuePhotoListeners[venueId] = viewModelScope.launch {
+            repo.observeVenuePhotos(venueId).collect { list ->
+                if (list.isNotEmpty()) {
+                    _venuePhotosByPlaceId.value = _venuePhotosByPlaceId.value.toMutableMap().apply {
+                        put(venueId, list)
+                    }
+                }
+            }
+        }
+    }
+
+    fun updateAddPhotosDrafts(drafts: List<PendingPhotoUpload>) {
+        _addPhotosDrafts.value = drafts
+        _photoUploadMessage.value = null
+    }
+
+    fun clearAddPhotosDrafts() {
+        _addPhotosDrafts.value = emptyList()
+        _photoUploadMessage.value = null
+    }
+
+    fun uploadPendingPhotosForVenue(venueId: String) {
+        if (_isUploadingPhotos.value) return
+        val current = _addPhotosDrafts.value
+        if (current.isEmpty()) return
+        val existingCount = _venuePhotosByPlaceId.value[venueId]?.size ?: 0
+        viewModelScope.launch {
+            val summary = uploadPhotoBatchInternal(venueId, current, existingCount)
+            _photoUploadMessage.value = summary
+            _transientNotice.value = summary
+        }
+    }
+
+    fun retrySinglePhotoUpload(venueId: String, localId: String) {
+        val target = _addPhotosDrafts.value.find { it.localId == localId } ?: return
+        val existingCount = _venuePhotosByPlaceId.value[venueId]?.size ?: 0
+        viewModelScope.launch {
+            uploadPhotoBatchInternal(venueId, listOf(target), existingCount)
+        }
+    }
+
+    fun cancelSinglePhotoUpload(localId: String) {
+        photoRepository?.cancelUpload(localId)
+        _addPhotosDrafts.value = _addPhotosDrafts.value.map { draft ->
+            if (draft.localId == localId &&
+                (draft.status == PhotoUploadStatus.UPLOADING || draft.status == PhotoUploadStatus.VALIDATING)
+            ) {
+                draft.copy(status = PhotoUploadStatus.CANCELLED, errorMessage = "Upload cancelled.")
+            } else draft
+        }
+    }
+
+    private suspend fun uploadPhotoBatchInternal(
+        venueId: String,
+        drafts: List<PendingPhotoUpload>,
+        startingOrder: Int
+    ): String {
+        val repo = photoRepository
+            ?: return "Firebase Storage is not initialized in this environment."
+        val session = authSession.value as? AuthSessionState.Authenticated
+            ?: return "Please sign in before uploading venue photos."
+
+        val existingHashes = _venuePhotosByPlaceId.value[venueId]
+            ?.map { it.contentHash }
+            ?.filter { it.isNotBlank() }
+            ?.toMutableSet() ?: mutableSetOf()
+
+        _isUploadingPhotos.value = true
+        var uploadedCount = 0
+        var failedCount = 0
+        try {
+            drafts.forEachIndexed { idx, draft ->
+                if (draft.status == PhotoUploadStatus.UPLOADED) return@forEachIndexed
+                updateDraft(draft.localId) {
+                    it.copy(status = PhotoUploadStatus.VALIDATING, progress = 0.05f, errorMessage = null)
+                }
+                val result = repo.uploadVenuePhoto(
+                    draftId = draft.localId,
+                    venueId = venueId,
+                    uri = draft.uri,
+                    category = draft.category,
+                    description = draft.description,
+                    uploaderUid = session.uid,
+                    uploaderName = session.displayName.ifBlank { "Community Contributor" },
+                    displayOrder = startingOrder + idx,
+                    isCover = draft.isCover && startingOrder == 0,
+                    existingHashes = existingHashes,
+                    onProgress = { pct ->
+                        val st = when {
+                            pct >= 0.90f -> PhotoUploadStatus.SAVING_METADATA
+                            pct >= 0.10f -> PhotoUploadStatus.UPLOADING
+                            else -> PhotoUploadStatus.VALIDATING
+                        }
+                        updateDraft(draft.localId) { it.copy(status = st, progress = pct) }
+                    }
+                )
+                result.fold(
+                    onSuccess = { uploaded ->
+                        uploadedCount += 1
+                        if (uploaded.contentHash.isNotBlank()) existingHashes.add(uploaded.contentHash)
+                        updateDraft(draft.localId) {
+                            it.copy(
+                                status = PhotoUploadStatus.UPLOADED,
+                                progress = 1f,
+                                uploadedPhoto = uploaded,
+                                errorMessage = null
+                            )
+                        }
+                        val currentList = _venuePhotosByPlaceId.value[venueId].orEmpty()
+                        _venuePhotosByPlaceId.value = _venuePhotosByPlaceId.value.toMutableMap().apply {
+                            put(venueId, (currentList + uploaded).distinctBy { p -> p.id })
+                        }
+                    },
+                    onFailure = { err ->
+                        failedCount += 1
+                        val cancelled = err.message?.contains("cancel", ignoreCase = true) == true
+                        updateDraft(draft.localId) {
+                            it.copy(
+                                status = if (cancelled) PhotoUploadStatus.CANCELLED else PhotoUploadStatus.FAILED,
+                                errorMessage = err.message ?: "Upload failed."
+                            )
+                        }
+                    }
+                )
+            }
+        } finally {
+            _isUploadingPhotos.value = false
+        }
+
+        return when {
+            uploadedCount > 0 && failedCount == 0 ->
+                "Uploaded $uploadedCount photo${if (uploadedCount == 1) "" else "s"} successfully."
+            uploadedCount > 0 && failedCount > 0 ->
+                "Uploaded $uploadedCount photo(s); $failedCount failed. Tap Retry on failed items."
+            else ->
+                "Photo upload failed ($failedCount item${if (failedCount == 1) "" else "s"}). Check Firebase Storage setup or retry."
+        }
+    }
+
+    private fun updateDraft(localId: String, transform: (PendingPhotoUpload) -> PendingPhotoUpload) {
+        _addPhotosDrafts.value = _addPhotosDrafts.value.map { item ->
+            if (item.localId == localId) transform(item) else item
+        }
+    }
+
+    fun reportVenuePhoto(
+        venueId: String,
+        photoId: String,
+        reason: String,
+        details: String
+    ) {
+        val repo = photoRepository ?: run {
+            _transientNotice.value = "Photo reporting unavailable right now."
+            return
+        }
+        val uid = (authSession.value as? AuthSessionState.Authenticated)?.uid ?: run {
+            _transientNotice.value = "Sign in to report photos."
+            return
+        }
+        viewModelScope.launch {
+            repo.reportPhoto(uid, venueId, photoId, reason, details).fold(
+                onSuccess = { _transientNotice.value = "Photo report submitted for review." },
+                onFailure = { _transientNotice.value = "Could not submit photo report. Please try again." }
+            )
+        }
+    }
+
     fun reportBarrier(
         placeId: String,
         stage: JourneyStageType,
@@ -741,16 +986,12 @@ class AccessPathViewModel(
         authRepository?.navigateEntry(destination)
     }
 
-    fun continueAsGuest() {
-        authRepository?.continueAsGuest()
-    }
-
-    fun completeOnboardingAsGuest() {
-        authRepository?.completeOnboardingAsGuest()
-    }
-
     fun clearAuthMessage() {
         authRepository?.clearAuthMessage()
+    }
+
+    fun retryEmailPasswordAuth() {
+        authRepository?.resetEmailPasswordDisabledFlag()
     }
 
     fun attemptSilentSignIn(context: Context) {
@@ -764,6 +1005,30 @@ class AccessPathViewModel(
         val repo = authRepository ?: return
         viewModelScope.launch {
             repo.signInWithGoogle(context)
+        }
+    }
+
+    fun signInWithEmailPassword(email: String, password: String) {
+        val repo = authRepository ?: return
+        viewModelScope.launch {
+            repo.signInWithEmailPassword(email, password)
+        }
+    }
+
+    fun signUpWithEmailPassword(fullName: String, email: String, password: String) {
+        val repo = authRepository ?: return
+        viewModelScope.launch {
+            repo.signUpWithEmailPassword(fullName, email, password)
+        }
+    }
+
+    fun sendPasswordResetEmail(email: String, onSent: () -> Unit) {
+        val repo = authRepository ?: return
+        viewModelScope.launch {
+            val result = repo.sendPasswordResetEmail(email)
+            if (result.isSuccess) {
+                onSent()
+            }
         }
     }
 
@@ -816,11 +1081,13 @@ class AccessPathViewModel(
                     secureVault = vault,
                     firestoreSync = firestoreSync
                 )
+                val photoRepo = runCatching { FirebaseStoragePhotoRepository(appContext) }.getOrNull()
                 return AccessPathViewModel(
                     repository = repo,
                     profileRepository = profileRepo,
                     secureVault = vault,
-                    authRepository = authRepo
+                    authRepository = authRepo,
+                    photoRepository = photoRepo
                 ) as T
             }
         }

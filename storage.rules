@@ -1,0 +1,35 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidImageUpload() {
+      return request.resource.size > 0 &&
+             request.resource.size <= 10 * 1024 * 1024 &&
+             request.resource.contentType.matches('image/(webp|jpeg|jpg|png|heic|heif)');
+    }
+
+    // Default deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // Venue accessibility photographs (authenticated reads & uploads, owner-only delete)
+    match /venues/{venueId}/photos/{fileName} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+                       venueId.matches('^[a-zA-Z0-9_\\-]{1,128}$') &&
+                       fileName.matches('^[a-zA-Z0-9_\\-\\.]{1,140}$') &&
+                       isValidImageUpload() &&
+                       request.resource.metadata.uploadedBy == request.auth.uid;
+      allow update: if isSignedIn() &&
+                       resource.metadata.uploadedBy == request.auth.uid &&
+                       isValidImageUpload();
+      allow delete: if isSignedIn() &&
+                       resource.metadata.uploadedBy == request.auth.uid;
+    }
+  }
+}

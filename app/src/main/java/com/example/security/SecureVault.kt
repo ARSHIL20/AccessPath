@@ -68,6 +68,7 @@ class SecureVault(context: Context) {
         val reducedMotion = getBoolean(KEY_REDUCED_MOTION_MODE, false)
         val notifications = getBoolean(KEY_NOTIFICATIONS_ENABLED, true)
         val voiceGuidance = getBoolean(KEY_VOICE_GUIDANCE_ENABLED, false)
+        val autoPlayCarousels = getBoolean(KEY_AUTO_PLAY_CAROUSELS, true)
         prefs.edit().clear().apply()
         putBoolean(KEY_ONBOARDING_DONE, onboardingDone)
         putString(KEY_LANGUAGE_CODE, language)
@@ -76,6 +77,7 @@ class SecureVault(context: Context) {
         putBoolean(KEY_REDUCED_MOTION_MODE, reducedMotion)
         putBoolean(KEY_NOTIFICATIONS_ENABLED, notifications)
         putBoolean(KEY_VOICE_GUIDANCE_ENABLED, voiceGuidance)
+        putBoolean(KEY_AUTO_PLAY_CAROUSELS, autoPlayCarousels)
     }
 
     private fun encrypt(plainBytes: ByteArray): String {
@@ -154,5 +156,6 @@ class SecureVault(context: Context) {
         const val KEY_REDUCED_MOTION_MODE = "reduced_motion_mode"
         const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
         const val KEY_VOICE_GUIDANCE_ENABLED = "voice_guidance_enabled"
+        const val KEY_AUTO_PLAY_CAROUSELS = "auto_play_carousels"
     }
 }

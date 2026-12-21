@@ -7,6 +7,8 @@ import com.example.data.local.HelpfulReviewMarkEntity
 import com.example.data.local.RoomMappers.toDomain
 import com.example.data.local.RoomMappers.toEntity
 import com.example.data.local.RoomMappers.toUserEntity
+import com.example.model.ADD_VENUE_ACCESSIBILITY_FEATURES
+import com.example.model.AddVenueFormPayload
 import com.example.model.AccessibilityCategory
 import com.example.model.AiSummary
 import com.example.model.BarrierReport
@@ -519,6 +521,152 @@ class AccessPathRepository(
             supportedRequirements = reqMap,
             isSampleData = false,
             cityId = city.id
+        )
+
+        placesState.value = listOf(newPlace) + placesState.value
+        dao?.let { d ->
+            repoScope.launch {
+                d.insertUserPlace(newPlace.toUserEntity())
+            }
+        }
+        val uid = activeUid
+        if (uid != null && firestoreSync != null) {
+            repoScope.launch {
+                firestoreSync.publishCommunityVenue(uid, newPlace)
+            }
+        }
+        return newPlace
+    }
+
+    fun addNewPlaceFromForm(
+        payload: AddVenueFormPayload,
+        cityId: String = SupportedCities.SAN_FRANCISCO.id
+    ): Place {
+        val city = SupportedCities.byId(cityId)
+        val states = payload.featureStates
+
+        val tags = buildSet {
+            ADD_VENUE_ACCESSIBILITY_FEATURES.forEach { feature ->
+                if (states[feature.id] == FeatureAvailability.AVAILABLE) {
+                    feature.mappedCategory?.let { add(it) }
+                }
+            }
+        }
+
+        val amenities = buildList {
+            ADD_VENUE_ACCESSIBILITY_FEATURES.forEach { feature ->
+                when (states[feature.id]) {
+                    FeatureAvailability.AVAILABLE -> add("${feature.label}: Available")
+                    FeatureAvailability.UNAVAILABLE -> add("${feature.label}: Not available")
+                    else -> Unit
+                }
+            }
+            if (payload.barrierNotes.isNotBlank()) {
+                add("Potential barriers: ${payload.barrierNotes.trim()}")
+            }
+        }
+
+        val reqMap = buildMap<RequirementKey, FeatureAvailability> {
+            fun stateOf(id: String): FeatureAvailability = states[id] ?: FeatureAvailability.UNKNOWN
+            val entrance = when {
+                stateOf("wheelchair_accessible_entrance") == FeatureAvailability.AVAILABLE ||
+                    stateOf("step_free_entrance") == FeatureAvailability.AVAILABLE -> FeatureAvailability.AVAILABLE
+                stateOf("wheelchair_accessible_entrance") == FeatureAvailability.UNAVAILABLE ||
+                    stateOf("step_free_entrance") == FeatureAvailability.UNAVAILABLE -> FeatureAvailability.UNAVAILABLE
+                else -> FeatureAvailability.UNKNOWN
+            }
+            put(RequirementKey.STEP_FREE_ENTRY, entrance)
+            put(RequirementKey.WIDE_DOORWAYS_90CM, stateOf("wide_doorways"))
+            put(RequirementKey.ACCESSIBLE_LIFT, stateOf("elevator_availability"))
+            put(RequirementKey.ROLL_IN_WASHROOM, stateOf("accessible_washroom"))
+            put(RequirementKey.REST_SEATING_INTERVALS, stateOf("seating_availability"))
+            val vision = when {
+                stateOf("tactile_pathways") == FeatureAvailability.AVAILABLE ||
+                    stateOf("braille_signage") == FeatureAvailability.AVAILABLE -> FeatureAvailability.AVAILABLE
+                stateOf("tactile_pathways") == FeatureAvailability.UNAVAILABLE &&
+                    stateOf("braille_signage") == FeatureAvailability.UNAVAILABLE -> FeatureAvailability.UNAVAILABLE
+                else -> FeatureAvailability.UNKNOWN
+            }
+            put(RequirementKey.TACTILE_PAVING_BRAILLE, vision)
+        }
+
+        val entranceState = reqMap[RequirementKey.STEP_FREE_ENTRY] ?: FeatureAvailability.UNKNOWN
+        val liftState = reqMap[RequirementKey.ACCESSIBLE_LIFT] ?: FeatureAvailability.UNKNOWN
+        val washroomState = reqMap[RequirementKey.ROLL_IN_WASHROOM] ?: FeatureAvailability.UNKNOWN
+
+        val stages = listOf(
+            JourneyStageInfo(
+                stage = JourneyStageType.ENTRANCE,
+                availability = entranceState,
+                evidence = when (entranceState) {
+                    FeatureAvailability.AVAILABLE -> "Reported available by contributor"
+                    FeatureAvailability.UNAVAILABLE -> "Reported not available by contributor"
+                    else -> "Unknown — awaiting confirmation"
+                },
+                lastUpdatedLabel = "Submitted today",
+                isSampleData = false
+            ),
+            JourneyStageInfo(
+                stage = JourneyStageType.INTERNAL_MOVEMENT,
+                availability = liftState,
+                evidence = when (liftState) {
+                    FeatureAvailability.AVAILABLE -> "Elevator reported available"
+                    FeatureAvailability.UNAVAILABLE -> "Elevator reported not available"
+                    else -> "Unknown — awaiting confirmation"
+                },
+                lastUpdatedLabel = "Submitted today",
+                isSampleData = false
+            ),
+            JourneyStageInfo(
+                stage = JourneyStageType.WASHROOMS,
+                availability = washroomState,
+                evidence = when (washroomState) {
+                    FeatureAvailability.AVAILABLE -> "Accessible washroom reported available"
+                    FeatureAvailability.UNAVAILABLE -> "Accessible washroom reported not available"
+                    else -> "Unknown — awaiting confirmation"
+                },
+                lastUpdatedLabel = "Submitted today",
+                isSampleData = false
+            )
+        )
+
+        val fullNeighborhood = listOf(payload.city, payload.state)
+            .filter { it.isNotBlank() }
+            .joinToString(", ")
+            .ifBlank { city.shortName }
+
+        val newPlace = Place(
+            id = "place_" + UUID.randomUUID().toString().replace("-", "").take(12),
+            name = payload.name.trim(),
+            category = payload.category.trim().ifBlank { "Other" },
+            address = payload.address.trim(),
+            neighborhood = fullNeighborhood,
+            description = payload.description.trim().ifBlank { "Community-contributed venue awaiting verification." },
+            supportedTags = tags,
+            amenityDetails = amenities.ifEmpty { listOf("Accessibility details not yet confirmed (all Unknown)") },
+            openingHours = payload.openingHours.trim().ifBlank { "Hours not specified" },
+            imageDrawableRes = 0, // No fake stock photo for user-submitted venues
+            lat = payload.lat,
+            lng = payload.lng,
+            sensoryDetails = SensoryProfileDetails(
+                noiseLevel = "Not yet rated",
+                lightingCondition = "Not yet rated",
+                crowdingLevel = "Not yet rated",
+                quietSpaceAvailable = null,
+                sensoryNotes = "Community-submitted venue; sensory details awaiting review."
+            ),
+            journeyStages = stages,
+            supportedRequirements = reqMap,
+            isSampleData = false,
+            cityId = city.id,
+            city = payload.city.trim(),
+            state = payload.state.trim(),
+            pinCode = payload.pinCode.trim(),
+            contactPhone = payload.contactPhone.trim(),
+            website = payload.website.trim(),
+            accessibilityFeatures = states,
+            potentialBarriersNote = payload.barrierNotes.trim(),
+            verificationStatus = "community_reported"
         )
 
         placesState.value = listOf(newPlace) + placesState.value

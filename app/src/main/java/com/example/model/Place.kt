@@ -23,7 +23,17 @@ data class Place(
     val journeyStages: List<JourneyStageInfo> = emptyList(),
     val supportedRequirements: Map<RequirementKey, FeatureAvailability> = emptyMap(),
     val isSampleData: Boolean = true,
-    val cityId: String = "san_francisco"
+    val cityId: String = "san_francisco",
+    val city: String = "",
+    val state: String = "",
+    val pinCode: String = "",
+    val contactPhone: String = "",
+    val website: String = "",
+    val coverPhotoId: String = "",
+    val photoCount: Int = 0,
+    val accessibilityFeatures: Map<String, FeatureAvailability> = emptyMap(),
+    val potentialBarriersNote: String = "",
+    val verificationStatus: String = "unverified"
 )
 
 enum class AccessibilityProfile(

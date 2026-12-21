@@ -105,6 +105,16 @@ data class FirestoreCommunityVenueDto(
     val lng: Double = 0.0,
     val supportedTags: List<String> = emptyList(),
     val amenityDetails: List<String> = emptyList(),
+    val city: String = "",
+    val state: String = "",
+    val pinCode: String = "",
+    val contactPhone: String = "",
+    val website: String = "",
+    val coverPhotoId: String = "",
+    val photoCount: Int = 0,
+    val accessibilityFeatures: Map<String, String> = emptyMap(),
+    val potentialBarriersNote: String = "",
+    val verificationStatus: String = "unverified",
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
 )
@@ -432,6 +442,16 @@ class FirestoreSyncRepository(context: Context) {
                         "lng" to place.lng.coerceIn(-180.0, 180.0),
                         "supportedTags" to place.supportedTags.take(10).map { it.id },
                         "amenityDetails" to place.amenityDetails.take(25).map { it.take(160) },
+                        "city" to place.city.take(80),
+                        "state" to place.state.take(80),
+                        "pinCode" to place.pinCode.take(16),
+                        "contactPhone" to place.contactPhone.take(40),
+                        "website" to place.website.take(240),
+                        "coverPhotoId" to place.coverPhotoId.take(128),
+                        "photoCount" to place.photoCount.coerceIn(0, 500),
+                        "accessibilityFeatures" to place.accessibilityFeatures.entries.take(25).associate { it.key to it.value.name },
+                        "potentialBarriersNote" to place.potentialBarriersNote.take(500),
+                        "verificationStatus" to if (place.verificationStatus in setOf("unverified", "community_reported", "verified")) place.verificationStatus else "community_reported",
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -556,19 +576,64 @@ class FirestoreSyncRepository(context: Context) {
             supportedRequirements = buildMap {
                 put(
                     RequirementKey.STEP_FREE_ENTRY,
-                    if (parsedTags.contains(AccessibilityCategory.STEP_FREE)) FeatureAvailability.AVAILABLE else FeatureAvailability.UNKNOWN
+                    when {
+                        accessibilityFeatures["wheelchair_accessible_entrance"] == "AVAILABLE" ||
+                            accessibilityFeatures["step_free_entrance"] == "AVAILABLE" -> FeatureAvailability.AVAILABLE
+                        accessibilityFeatures["wheelchair_accessible_entrance"] == "UNAVAILABLE" ||
+                            accessibilityFeatures["step_free_entrance"] == "UNAVAILABLE" -> FeatureAvailability.UNAVAILABLE
+                        parsedTags.contains(AccessibilityCategory.STEP_FREE) -> FeatureAvailability.AVAILABLE
+                        else -> FeatureAvailability.UNKNOWN
+                    }
                 )
                 put(
                     RequirementKey.ACCESSIBLE_LIFT,
-                    if (parsedTags.contains(AccessibilityCategory.LIFTS)) FeatureAvailability.AVAILABLE else FeatureAvailability.UNKNOWN
+                    when (accessibilityFeatures["elevator_availability"]) {
+                        "AVAILABLE" -> FeatureAvailability.AVAILABLE
+                        "UNAVAILABLE" -> FeatureAvailability.UNAVAILABLE
+                        else -> if (parsedTags.contains(AccessibilityCategory.LIFTS)) FeatureAvailability.AVAILABLE else FeatureAvailability.UNKNOWN
+                    }
                 )
                 put(
                     RequirementKey.ROLL_IN_WASHROOM,
-                    if (parsedTags.contains(AccessibilityCategory.ACCESSIBLE_WASHROOMS)) FeatureAvailability.AVAILABLE else FeatureAvailability.UNKNOWN
+                    when (accessibilityFeatures["accessible_washroom"]) {
+                        "AVAILABLE" -> FeatureAvailability.AVAILABLE
+                        "UNAVAILABLE" -> FeatureAvailability.UNAVAILABLE
+                        else -> if (parsedTags.contains(AccessibilityCategory.ACCESSIBLE_WASHROOMS)) FeatureAvailability.AVAILABLE else FeatureAvailability.UNKNOWN
+                    }
+                )
+                put(
+                    RequirementKey.WIDE_DOORWAYS_90CM,
+                    when (accessibilityFeatures["wide_doorways"]) {
+                        "AVAILABLE" -> FeatureAvailability.AVAILABLE
+                        "UNAVAILABLE" -> FeatureAvailability.UNAVAILABLE
+                        else -> FeatureAvailability.UNKNOWN
+                    }
+                )
+                put(
+                    RequirementKey.TACTILE_PAVING_BRAILLE,
+                    when {
+                        accessibilityFeatures["tactile_pathways"] == "AVAILABLE" ||
+                            accessibilityFeatures["braille_signage"] == "AVAILABLE" -> FeatureAvailability.AVAILABLE
+                        accessibilityFeatures["tactile_pathways"] == "UNAVAILABLE" &&
+                            accessibilityFeatures["braille_signage"] == "UNAVAILABLE" -> FeatureAvailability.UNAVAILABLE
+                        else -> FeatureAvailability.UNKNOWN
+                    }
                 )
             },
             isSampleData = false,
-            cityId = com.example.model.SupportedCities.inferCityId(lat, lng)
+            cityId = com.example.model.SupportedCities.inferCityId(lat, lng),
+            city = city,
+            state = state,
+            pinCode = pinCode,
+            contactPhone = contactPhone,
+            website = website,
+            coverPhotoId = coverPhotoId,
+            photoCount = photoCount,
+            accessibilityFeatures = accessibilityFeatures.mapValues { (_, raw) ->
+                runCatching { FeatureAvailability.valueOf(raw) }.getOrDefault(FeatureAvailability.UNKNOWN)
+            },
+            potentialBarriersNote = potentialBarriersNote,
+            verificationStatus = verificationStatus
         )
     }
 
