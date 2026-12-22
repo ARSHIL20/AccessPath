@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -314,10 +315,16 @@ fun PlaceDetailScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.md)
+                        .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.md),
+                    contentAlignment = Alignment.Center
                 ) {
                     val isLargeFont = LocalDensity.current.fontScale >= 1.5f
                     val useStacked = isLargeFont || maxWidth < 400.dp
+                    Box(
+                        modifier = Modifier
+                            .widthIn(max = com.example.ui.theme.AppContentWidth.readableMax)
+                            .fillMaxWidth()
+                    ) {
                     if (useStacked) {
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
@@ -406,18 +413,32 @@ fun PlaceDetailScreen(
                             }
                         }
                     }
+                    }
                 }
             }
         }
     ) { innerPadding ->
-        LazyColumn(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .testTag("detail_scroll_column"),
-            contentPadding = PaddingValues(AppSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.lg)
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
         ) {
+            val detailLayoutSpec = com.example.ui.theme.computeAdaptiveLayoutSpec(
+                availableWidthDp = maxWidth,
+                fontScale = LocalDensity.current.fontScale
+            )
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = com.example.ui.theme.AppContentWidth.readableMax)
+                    .testTag("detail_scroll_column"),
+                contentPadding = PaddingValues(
+                    horizontal = detailLayoutSpec.horizontalPadding,
+                    vertical = AppSpacing.lg
+                ),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.lg)
+            ) {
             if (transientNotice != null) {
                 item {
                     Surface(
@@ -1182,6 +1203,7 @@ fun PlaceDetailScreen(
                         onHelpfulClicked = { onHelpfulReviewClicked(review.id) }
                     )
                 }
+            }
             }
         }
     }

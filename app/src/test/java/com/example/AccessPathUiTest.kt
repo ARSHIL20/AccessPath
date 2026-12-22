@@ -123,7 +123,7 @@ class AccessPathUiTest {
 
     @Test
     @Config(sdk = [36], qualifiers = "w800dp-h1000dp")
-    fun `tablet width shows NavigationRail instead of bottom bar`() {
+    fun `tablet width keeps bottom navigation bar instead of side rail`() {
         val vm = createTestViewModel()
         composeRule.setContent {
             AccessPathTheme(darkTheme = false, reducedMotionOverride = true) {
@@ -135,7 +135,9 @@ class AccessPathUiTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("app_nav_rail").assertIsDisplayed()
+        composeRule.onNodeWithTag("app_nav_rail").assertDoesNotExist()
+        composeRule.onNodeWithTag("app_bottom_nav_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("app_bottom_nav_items_container").assertIsDisplayed()
         composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
     }
 

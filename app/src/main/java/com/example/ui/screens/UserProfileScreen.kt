@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -105,6 +107,7 @@ import com.example.ui.theme.AppElevation
 import com.example.ui.theme.AppSpacing
 import com.example.ui.theme.ScoreExcellentContainer
 import com.example.ui.theme.ScoreExcellentText
+import com.example.ui.theme.computeAdaptiveLayoutSpec
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -238,14 +241,27 @@ fun UserProfileScreen(
             )
         }
     ) { innerPadding ->
-        LazyColumn(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .testTag("profile_scroll_column"),
-            contentPadding = PaddingValues(AppSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.lg)
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
         ) {
+            val layoutSpec = computeAdaptiveLayoutSpec(
+                availableWidthDp = maxWidth,
+                fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+            )
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = com.example.ui.theme.AppContentWidth.readableMax)
+                    .testTag("profile_scroll_column"),
+                contentPadding = PaddingValues(
+                    horizontal = layoutSpec.horizontalPadding,
+                    vertical = AppSpacing.lg
+                ),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.lg)
+            ) {
             if (saveSuccessMessage != null) {
                 item {
                     AnimatedVisibility(
@@ -1070,6 +1086,7 @@ fun UserProfileScreen(
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
+            }
             }
         }
     }

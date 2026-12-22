@@ -14,6 +14,7 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.example.data.local.AccessPathDao
+import com.example.data.remote.FirestoreErrorHandler
 import com.example.data.remote.FirestoreSyncRepository
 import com.example.model.AccessibilityProfile
 import com.example.model.UserProfile
@@ -22,27 +23,14 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
-import com.google.firebase.FirebaseApp
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseAuthException
-import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
-import com.google.firebase.auth.FirebaseAuthInvalidUserException
-import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
-import com.google.firebase.auth.FirebaseAuthUserCollisionException
-import com.google.firebase.auth.FirebaseAuthWeakPasswordException
-import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.GoogleAuthProvider
-import com.google.firebase.auth.userProfileChangeRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.coroutines.resume
 
 sealed class AuthSessionState {
     data object Guest : AuthSessionState()
@@ -70,38 +58,50 @@ enum class AuthEntryDestination {
 }
 
 /**
- * Handles real Firebase Auth (Email/Password sign-in, registration, verification, password reset,
- * and Google Sign-In via Jetpack Credential Manager), session restoration on startup, Sign Out
- * with cache/listener cleanup, and Account Deletion. Never stores plaintext passwords or fakes auth.
+ * Coordinates Firebase Authentication (Email/Password sign-in, registration, verification,
+ * password reset, and Google Sign-In via Jetpack Credential Manager), runtime configuration
+ * validation, session restoration, partial Firestore-profile recovery, Sign Out cleanup,
+ * and Account Deletion. Never stores plaintext passwords or logs sensitive secrets.
  */
 class AuthRepository(
     context: Context,
     private val secureVault: SecureVault = SecureVault(context),
     private val firestoreSyncRepository: FirestoreSyncRepository? = runCatching { FirestoreSyncRepository(context) }.getOrNull(),
-    private val dao: AccessPathDao? = null
+    private val dao: AccessPathDao? = null,
+    private val authGateway: AuthGateway = FirebaseAuthGateway(),
+    private val configDiagnosticsProvider: (Context, String?) -> FirebaseConfigDiagnostics =
+        { ctx, initErr -> FirebaseConfigValidator.inspect(ctx, initErr) },
+    private val initialProfileWriter: (suspend (String, UserProfile) -> Result<Unit>)? =
+        firestoreSyncRepository?.let { sync -> { uid, profile -> sync.upsertPrivateProfile(uid, profile) } },
+    private val clearCredentialStateAction: suspend (Context) -> Unit = { ctx ->
+        withTimeoutOrNull(2000L) {
+            runCatching {
+                CredentialManager.create(ctx.applicationContext)
+                    .clearCredentialState(ClearCredentialStateRequest())
+            }
+        }
+    }
 ) {
     private val appContext = context.applicationContext
-
-    private var firebaseAuth: FirebaseAuth? = null
+    private val authMutex = Mutex()
+    private var sessionListenerRemover: (() -> Unit)? = null
     private var splashMinimumDone = false
     private var hasNavigatedFromSplash = false
 
+    private val _configDiagnostics = MutableStateFlow(configDiagnosticsProvider(appContext, null))
+    val configDiagnostics: StateFlow<FirebaseConfigDiagnostics> = _configDiagnostics.asStateFlow()
+
     val isFirebaseAuthAvailable: Boolean
-        get() = firebaseAuth != null
+        get() = authGateway.isReady
 
     val isGoogleSignInAvailable: Boolean
-        get() {
-            if (firebaseAuth == null) return false
-            val serverClientId = runCatching {
-                appContext.getString(R.string.default_web_client_id)
-            }.getOrNull()
-            return !serverClientId.isNullOrBlank() && serverClientId != "placeholder_client_id"
-        }
+        get() = authGateway.isReady && _configDiagnostics.value.isGoogleSignInConfigured
 
     val firebaseProjectId: String?
-        get() = runCatching {
-            appContext.getString(R.string.project_id).takeIf { it.isNotBlank() }
-        }.getOrNull()
+        get() = _configDiagnostics.value.projectId
+
+    val firebaseConfigError: String?
+        get() = if (authGateway.isReady) null else _configDiagnostics.value.userSafeConfigErrorMessage()
 
     private val _startupState = MutableStateFlow<StartupAuthState>(StartupAuthState.Loading)
     val startupState: StateFlow<StartupAuthState> = _startupState.asStateFlow()
@@ -118,56 +118,65 @@ class AuthRepository(
     private val _authMessage = MutableStateFlow<String?>(null)
     val authMessage: StateFlow<String?> = _authMessage.asStateFlow()
 
+    private val _pendingProfileSyncNotice = MutableStateFlow<String?>(null)
+    val pendingProfileSyncNotice: StateFlow<String?> = _pendingProfileSyncNotice.asStateFlow()
+
     private val _isEmailPasswordProviderDisabled = MutableStateFlow(false)
     val isEmailPasswordProviderDisabled: StateFlow<Boolean> = _isEmailPasswordProviderDisabled.asStateFlow()
-
-    private val authStateListener = FirebaseAuth.AuthStateListener { auth ->
-        val user = auth.currentUser
-        _sessionState.value = user.toSessionState()
-        if (user != null) {
-            secureVault.putBoolean(SecureVault.KEY_GUEST_MODE_ACTIVE, false)
-            secureVault.putBoolean(SecureVault.KEY_ONBOARDING_DONE, true)
-            if (hasNavigatedFromSplash && _entryDestination.value != AuthEntryDestination.SPLASH) {
-                _entryDestination.value = AuthEntryDestination.MAIN_APP
-            }
-        } else if (hasNavigatedFromSplash && _entryDestination.value == AuthEntryDestination.MAIN_APP) {
-            // Handle expired/revoked sessions by returning immediately to Login
-            _entryDestination.value = AuthEntryDestination.SIGN_IN
-        }
-    }
 
     init {
         initializeFirebaseIfConfigured()
     }
 
-    private fun initializeFirebaseIfConfigured(): Result<FirebaseAuth?> {
-        if (firebaseAuth != null) return Result.success(firebaseAuth)
-        return try {
-            val app = if (FirebaseApp.getApps(appContext).isEmpty()) {
-                FirebaseApp.initializeApp(appContext)
-            } else {
-                FirebaseApp.getInstance()
+    private fun initializeFirebaseIfConfigured(): Result<Boolean> {
+        val currentDiagnostics = configDiagnosticsProvider(appContext, authGateway.initializationFailureReason)
+        _configDiagnostics.value = currentDiagnostics
+
+        if (authGateway.isReady) {
+            if (sessionListenerRemover == null) {
+                attachSessionListener()
             }
-            if (app == null) {
-                Result.success(null)
-            } else {
-                val instance = FirebaseAuth.getInstance(app)
-                firebaseAuth = instance
-                instance.addAuthStateListener(authStateListener)
-                _sessionState.value = instance.currentUser.toSessionState()
-                Result.success(instance)
+            return Result.success(true)
+        }
+
+        val initResult = authGateway.initialize(appContext)
+        val updatedDiagnostics = configDiagnosticsProvider(appContext, authGateway.initializationFailureReason)
+        _configDiagnostics.value = updatedDiagnostics
+
+        if (initResult.isSuccess && initResult.getOrDefault(false)) {
+            if (sessionListenerRemover == null) {
+                attachSessionListener()
             }
-        } catch (e: IllegalStateException) {
-            Log.w(TAG, "Firebase not configured (${e.javaClass.simpleName})")
-            Result.success(null)
-        } catch (e: Exception) {
-            Log.e(TAG, "Firebase initialization error (${e.javaClass.simpleName})")
-            Result.failure(e)
+            _sessionState.value = authGateway.currentUser().toSessionState()
+        } else if (updatedDiagnostics.missingCoreKeys.isNotEmpty()) {
+            Log.w(
+                TAG,
+                "Firebase config incomplete: missing keys=${updatedDiagnostics.missingCoreKeys.joinToString(",")}"
+            )
+        }
+        return initResult
+    }
+
+    private fun attachSessionListener() {
+        sessionListenerRemover?.invoke()
+        sessionListenerRemover = authGateway.addSessionListener { user ->
+            _sessionState.value = user.toSessionState()
+            if (user != null) {
+                secureVault.putBoolean(SecureVault.KEY_GUEST_MODE_ACTIVE, false)
+                secureVault.putBoolean(SecureVault.KEY_ONBOARDING_DONE, true)
+                if (hasNavigatedFromSplash && _entryDestination.value != AuthEntryDestination.SPLASH) {
+                    _entryDestination.value = AuthEntryDestination.MAIN_APP
+                }
+            } else if (hasNavigatedFromSplash && _entryDestination.value == AuthEntryDestination.MAIN_APP) {
+                // Handle expired/revoked sessions by returning immediately to Login
+                _entryDestination.value = AuthEntryDestination.SIGN_IN
+            }
         }
     }
 
     fun cleanup() {
-        firebaseAuth?.removeAuthStateListener(authStateListener)
+        sessionListenerRemover?.invoke()
+        sessionListenerRemover = null
     }
 
     /**
@@ -180,30 +189,16 @@ class AuthRepository(
         val initResult = initializeFirebaseIfConfigured()
         if (initResult.isFailure) {
             _startupState.value = StartupAuthState.Error(
-                "Unable to initialize authentication. Please check your connection and try again."
+                _configDiagnostics.value.userSafeConfigErrorMessage()
+                    ?: "Unable to initialize authentication. Please check your connection and try again."
             )
             return
         }
 
-        val auth = initResult.getOrNull()
-        val resolvedUser: FirebaseUser? = if (auth == null) {
+        val resolvedUser = if (!authGateway.isReady) {
             null
         } else {
-            withTimeoutOrNull(4000L) {
-                suspendCancellableCoroutine<FirebaseUser?> { cont ->
-                    lateinit var listener: FirebaseAuth.AuthStateListener
-                    listener = FirebaseAuth.AuthStateListener { firebase ->
-                        firebase.removeAuthStateListener(listener)
-                        if (cont.isActive) {
-                            cont.resume(firebase.currentUser)
-                        }
-                    }
-                    auth.addAuthStateListener(listener)
-                    cont.invokeOnCancellation {
-                        auth.removeAuthStateListener(listener)
-                    }
-                }
-            } ?: auth.currentUser
+            authGateway.resolveInitialUser(timeoutMillis = 4000L)
         }
 
         _sessionState.value = resolvedUser.toSessionState()
@@ -229,19 +224,20 @@ class AuthRepository(
         }
     }
 
-    private fun FirebaseUser?.toSessionState(): AuthSessionState {
+    private fun AuthUserRecord?.toSessionState(): AuthSessionState {
         if (this == null) return AuthSessionState.Guest
         return AuthSessionState.Authenticated(
             uid = uid,
-            displayName = displayName?.takeIf { it.isNotBlank() } ?: email?.substringBefore("@").orEmpty().ifBlank { "AccessPath Member" },
-            email = email.orEmpty(),
+            displayName = displayName.takeIf { it.isNotBlank() }
+                ?: email.substringBefore("@").ifBlank { "AccessPath Member" },
+            email = email,
             isEmailVerified = isEmailVerified,
-            photoUrl = photoUrl?.toString()
+            photoUrl = photoUrl
         )
     }
 
     fun navigateEntry(destination: AuthEntryDestination) {
-        if (destination == AuthEntryDestination.MAIN_APP && firebaseAuth?.currentUser == null) {
+        if (destination == AuthEntryDestination.MAIN_APP && authGateway.currentUser() == null) {
             _entryDestination.value = AuthEntryDestination.SIGN_IN
             return
         }
@@ -253,9 +249,20 @@ class AuthRepository(
         _authMessage.value = null
     }
 
+    fun clearPendingProfileSyncNotice() {
+        _pendingProfileSyncNotice.value = null
+    }
+
     fun resetEmailPasswordDisabledFlag() {
         _isEmailPasswordProviderDisabled.value = false
         _authMessage.value = null
+    }
+
+    private fun missingAuthConfigMessage(): String {
+        val current = configDiagnosticsProvider(appContext, authGateway.initializationFailureReason)
+        _configDiagnostics.value = current
+        return current.userSafeConfigErrorMessage()
+            ?: "Firebase Authentication is not configured in this build."
     }
 
     /**
@@ -265,235 +272,276 @@ class AuthRepository(
         rawEmail: String,
         password: String
     ): Result<AuthSessionState.Authenticated> {
-        if (_isBusy.value) {
+        if (!authMutex.tryLock()) {
             return Result.failure(IllegalStateException("Authentication already in progress."))
         }
-        val email = rawEmail.trim()
-        if (!Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
-            val msg = "Please enter a valid email address."
-            _authMessage.value = msg
-            return Result.failure(IllegalArgumentException(msg))
-        }
-        if (password.isBlank()) {
-            val msg = "Please enter your password."
-            _authMessage.value = msg
-            return Result.failure(IllegalArgumentException(msg))
-        }
-        val auth = firebaseAuth ?: run {
-            val msg = "Firebase Authentication is not configured in this build (missing google-services.json)."
-            _authMessage.value = msg
-            return Result.failure(IllegalStateException(msg))
-        }
-
         _isBusy.value = true
-        _authMessage.value = null
         return try {
-            val result = auth.signInWithEmailAndPassword(email, password).await()
-            val user = result.user
-                ?: throw IllegalStateException("Authentication returned no user profile.")
+            val email = rawEmail.trim()
+            if (!Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+                val msg = "Please enter a valid email address."
+                _authMessage.value = msg
+                return Result.failure(IllegalArgumentException(msg))
+            }
+            if (password.isBlank()) {
+                val msg = "Please enter your password."
+                _authMessage.value = msg
+                return Result.failure(IllegalArgumentException(msg))
+            }
+            if (!authGateway.isReady) {
+                val initAttempt = initializeFirebaseIfConfigured()
+                if (initAttempt.isFailure || !authGateway.isReady) {
+                    val msg = missingAuthConfigMessage()
+                    _authMessage.value = msg
+                    return Result.failure(IllegalStateException(msg))
+                }
+            }
+
+            _isEmailPasswordProviderDisabled.value = false
+            _authMessage.value = null
+
+            val user = authGateway.signInWithEmailPassword(email, password)
             val authenticated = user.toSessionState() as AuthSessionState.Authenticated
             secureVault.putBoolean(SecureVault.KEY_ONBOARDING_DONE, true)
             secureVault.putBoolean(SecureVault.KEY_GUEST_MODE_ACTIVE, false)
             _sessionState.value = authenticated
+            hasNavigatedFromSplash = true
             _entryDestination.value = AuthEntryDestination.MAIN_APP
             Result.success(authenticated)
         } catch (ce: CancellationException) {
             throw ce
-        } catch (e: FirebaseAuthInvalidUserException) {
-            val msg = when (e.errorCode) {
-                "ERROR_USER_DISABLED" -> "This account has been disabled. Please contact support."
-                else -> "No account found for that email address."
-            }
-            _authMessage.value = msg
-            Result.failure(Exception(msg))
-        } catch (_: FirebaseAuthInvalidCredentialsException) {
-            val msg = "Invalid email or password. Please check your credentials."
-            _authMessage.value = msg
-            Result.failure(Exception(msg))
-        } catch (e: FirebaseAuthException) {
-            val msg = when (e.errorCode) {
-                "ERROR_OPERATION_NOT_ALLOWED" -> {
-                    _isEmailPasswordProviderDisabled.value = true
-                    "Email/Password sign-in is disabled for Firebase project ${firebaseProjectId ?: "this project"}. Enable it in Firebase Console → Authentication → Sign-in method, or tap Continue with Google."
-                }
-                "ERROR_USER_DISABLED" ->
-                    "This account has been disabled. Please contact support."
-                "ERROR_TOO_MANY_REQUESTS" ->
-                    "Too many failed attempts. Please wait a moment and try again."
-                "ERROR_NETWORK_REQUEST_FAILED" ->
-                    "Network error. Check your internet connection and retry."
-                else -> "Could not sign in. Please try again."
-            }
-            _authMessage.value = msg
-            Result.failure(e)
         } catch (e: Exception) {
-            Log.w(TAG, "Email sign-in failed (${e.javaClass.simpleName})")
-            val msg = "Sign-in could not be completed. Please try again."
-            _authMessage.value = msg
+            val mapped = FirebaseAuthErrorMapper.map(AuthOperation.SIGN_IN, e, firebaseProjectId)
+            Log.w(TAG, "Email sign-in failed [code=${mapped.sanitizedCode}]")
+            if (mapped.marksEmailPasswordProviderDisabled) {
+                _isEmailPasswordProviderDisabled.value = true
+            }
+            _authMessage.value = mapped.userMessage
             Result.failure(e)
         } finally {
             _isBusy.value = false
+            authMutex.unlock()
         }
     }
 
     /**
-     * Real Firebase Email/Password registration: creates user, updates displayName, persists
-     * initial private profile document in Firestore, and requests email verification.
+     * Real Firebase Email/Password registration:
+     * 1. Validates fields cleanly without trimming password.
+     * 2. Creates Firebase Auth user (`createUserWithEmailAndPassword`) & verifies non-blank UID.
+     * 3. Updates Auth displayName & requests email verification (non-blocking).
+     * 4. Creates private Firestore profile (`users/{uid}/private_profile/main`), separating
+     *    profile storage failure from Auth creation so partial failures never falsely fail registration
+     *    or leave duplicate-account loops.
      */
     suspend fun signUpWithEmailPassword(
         rawFullName: String,
         rawEmail: String,
         password: String
     ): Result<AuthSessionState.Authenticated> {
-        if (_isBusy.value) {
+        if (!authMutex.tryLock()) {
             return Result.failure(IllegalStateException("Registration already in progress."))
         }
-        val fullName = rawFullName.trim()
-        val email = rawEmail.trim()
-        if (fullName.length < 2) {
-            val msg = "Please enter your full name (at least 2 characters)."
-            _authMessage.value = msg
-            return Result.failure(IllegalArgumentException(msg))
-        }
-        if (!Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
-            val msg = "Please enter a valid email address."
-            _authMessage.value = msg
-            return Result.failure(IllegalArgumentException(msg))
-        }
-        if (!isStrongPassword(password)) {
-            val msg = "Password must be at least 8 characters and include uppercase, lowercase, and a number."
-            _authMessage.value = msg
-            return Result.failure(IllegalArgumentException(msg))
-        }
-        val auth = firebaseAuth ?: run {
-            val msg = "Firebase Authentication is not configured in this build (missing google-services.json)."
-            _authMessage.value = msg
-            return Result.failure(IllegalStateException(msg))
-        }
-
         _isBusy.value = true
-        _authMessage.value = null
         return try {
-            val result = auth.createUserWithEmailAndPassword(email, password).await()
-            val user = result.user
-                ?: throw IllegalStateException("Registration returned no user profile.")
-            runCatching {
-                user.updateProfile(
-                    userProfileChangeRequest { displayName = fullName }
-                ).await()
+            val fullName = rawFullName.trim()
+            val email = rawEmail.trim()
+            if (fullName.length < 2) {
+                val msg = "Please enter your full name (at least 2 characters)."
+                _authMessage.value = msg
+                return Result.failure(IllegalArgumentException(msg))
             }
-            runCatching {
-                user.sendEmailVerification().await()
+            if (!Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+                val msg = "Please enter a valid email address."
+                _authMessage.value = msg
+                return Result.failure(IllegalArgumentException(msg))
             }
-            runCatching {
-                firestoreSyncRepository?.upsertPrivateProfile(
-                    uid = user.uid,
-                    profile = UserProfile(
-                        id = user.uid,
-                        fullName = fullName,
-                        email = user.email.orEmpty(),
-                        isEmailVerified = user.isEmailVerified,
-                        preferredProfile = AccessibilityProfile.GENERAL
-                    )
-                )
+            if (!isStrongPassword(password)) {
+                val msg = "Password must be at least 8 characters and include uppercase, lowercase, and a number."
+                _authMessage.value = msg
+                return Result.failure(IllegalArgumentException(msg))
             }
+            if (!authGateway.isReady) {
+                val initAttempt = initializeFirebaseIfConfigured()
+                if (initAttempt.isFailure || !authGateway.isReady) {
+                    val msg = missingAuthConfigMessage()
+                    _authMessage.value = msg
+                    return Result.failure(IllegalStateException(msg))
+                }
+            }
+
+            _isEmailPasswordProviderDisabled.value = false
+            _authMessage.value = null
+            _pendingProfileSyncNotice.value = null
+
+            // Step 1-3: Firebase Auth creation, UID assertion, displayName & verification email
+            val user = authGateway.createUserWithEmailPassword(
+                fullName = fullName,
+                email = email,
+                password = password
+            )
+            val resolvedEmail = user.email.ifBlank { email }
+
+            // Step 4: Firestore profile creation separated from Auth creation
+            val profileResult = persistInitialPrivateProfile(
+                uid = user.uid,
+                fullName = fullName,
+                email = resolvedEmail,
+                isVerified = user.isEmailVerified
+            )
+            if (profileResult != null && profileResult.isFailure) {
+                val err = profileResult.exceptionOrNull()
+                if (err != null) {
+                    FirestoreErrorHandler.logSafeWarning("signUpUpsertPrivateProfile", err)
+                }
+                markPendingProfileSync(uid = user.uid, fullName = fullName, email = resolvedEmail)
+                _pendingProfileSyncNotice.value =
+                    "Account created! Cloud profile sync is queued and will retry automatically."
+            } else {
+                clearPendingProfileSync()
+            }
+
             val authenticated = AuthSessionState.Authenticated(
                 uid = user.uid,
                 displayName = fullName,
-                email = user.email.orEmpty(),
+                email = resolvedEmail,
                 isEmailVerified = user.isEmailVerified,
-                photoUrl = user.photoUrl?.toString()
+                photoUrl = user.photoUrl
             )
             secureVault.putBoolean(SecureVault.KEY_ONBOARDING_DONE, true)
             secureVault.putBoolean(SecureVault.KEY_GUEST_MODE_ACTIVE, false)
             _sessionState.value = authenticated
+            hasNavigatedFromSplash = true
             _entryDestination.value = AuthEntryDestination.MAIN_APP
             Result.success(authenticated)
         } catch (ce: CancellationException) {
             throw ce
-        } catch (_: FirebaseAuthUserCollisionException) {
-            val msg = "An account with this email already exists. Try logging in instead."
-            _authMessage.value = msg
-            Result.failure(Exception(msg))
-        } catch (_: FirebaseAuthWeakPasswordException) {
-            val msg = "Please choose a stronger password."
-            _authMessage.value = msg
-            Result.failure(Exception(msg))
-        } catch (e: FirebaseAuthException) {
-            val msg = when (e.errorCode) {
-                "ERROR_OPERATION_NOT_ALLOWED" -> {
-                    _isEmailPasswordProviderDisabled.value = true
-                    "Email/Password sign-up is disabled for Firebase project ${firebaseProjectId ?: "this project"}. Enable it in Firebase Console → Authentication → Sign-in method, or tap Continue with Google."
-                }
-                "ERROR_NETWORK_REQUEST_FAILED" ->
-                    "Network error. Check your internet connection and retry."
-                else -> "Could not create account. Please try again."
-            }
-            _authMessage.value = msg
-            Result.failure(e)
         } catch (e: Exception) {
-            Log.w(TAG, "Email sign-up failed (${e.javaClass.simpleName})")
-            val msg = "Account creation failed. Please try again."
-            _authMessage.value = msg
+            val mapped = FirebaseAuthErrorMapper.map(AuthOperation.SIGN_UP, e, firebaseProjectId)
+            Log.w(TAG, "Email sign-up failed [code=${mapped.sanitizedCode}]")
+            if (mapped.marksEmailPasswordProviderDisabled) {
+                _isEmailPasswordProviderDisabled.value = true
+            }
+            _authMessage.value = mapped.userMessage
             Result.failure(e)
         } finally {
             _isBusy.value = false
+            authMutex.unlock()
         }
+    }
+
+    /**
+     * Retries syncing a pending initial Firestore profile document when Auth registration
+     * succeeded earlier but Firestore profile creation failed (e.g. due to offline network).
+     */
+    suspend fun retryPendingProfileSync(): Result<Unit> {
+        val pendingUid = secureVault.getString(SecureVault.KEY_PENDING_PROFILE_SYNC_UID, "")
+            .takeIf { it.isNotBlank() } ?: return Result.success(Unit)
+        val currentUser = authGateway.currentUser()
+        if (currentUser == null || currentUser.uid != pendingUid) {
+            return Result.success(Unit)
+        }
+        val name = secureVault.getString(SecureVault.KEY_PENDING_PROFILE_NAME, currentUser.displayName)
+            .ifBlank { currentUser.displayName }
+        val email = secureVault.getString(SecureVault.KEY_PENDING_PROFILE_EMAIL, currentUser.email)
+            .ifBlank { currentUser.email }
+
+        val result = persistInitialPrivateProfile(
+            uid = currentUser.uid,
+            fullName = name,
+            email = email,
+            isVerified = currentUser.isEmailVerified
+        ) ?: return Result.success(Unit)
+
+        if (result.isSuccess) {
+            clearPendingProfileSync()
+            _pendingProfileSyncNotice.value = null
+        }
+        return result
+    }
+
+    private suspend fun persistInitialPrivateProfile(
+        uid: String,
+        fullName: String,
+        email: String,
+        isVerified: Boolean
+    ): Result<Unit>? {
+        val writer = initialProfileWriter ?: return null
+        return try {
+            writer(
+                uid,
+                UserProfile(
+                    id = uid,
+                    fullName = fullName,
+                    email = email,
+                    isEmailVerified = isVerified,
+                    preferredProfile = AccessibilityProfile.GENERAL
+                )
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun markPendingProfileSync(uid: String, fullName: String, email: String) {
+        secureVault.putString(SecureVault.KEY_PENDING_PROFILE_SYNC_UID, uid)
+        secureVault.putString(SecureVault.KEY_PENDING_PROFILE_NAME, fullName)
+        secureVault.putString(SecureVault.KEY_PENDING_PROFILE_EMAIL, email)
+    }
+
+    private fun clearPendingProfileSync() {
+        secureVault.remove(SecureVault.KEY_PENDING_PROFILE_SYNC_UID)
+        secureVault.remove(SecureVault.KEY_PENDING_PROFILE_NAME)
+        secureVault.remove(SecureVault.KEY_PENDING_PROFILE_EMAIL)
     }
 
     /**
      * Real Firebase password reset email request.
      */
     suspend fun sendPasswordResetEmail(rawEmail: String): Result<Unit> {
-        if (_isBusy.value) {
+        if (!authMutex.tryLock()) {
             return Result.failure(IllegalStateException("Request already in progress."))
         }
-        val email = rawEmail.trim()
-        if (!Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
-            val msg = "Please enter a valid email address."
-            _authMessage.value = msg
-            return Result.failure(IllegalArgumentException(msg))
-        }
-        val auth = firebaseAuth ?: run {
-            val msg = "Firebase Authentication is not configured in this build (missing google-services.json)."
-            _authMessage.value = msg
-            return Result.failure(IllegalStateException(msg))
-        }
-
         _isBusy.value = true
-        _authMessage.value = null
         return try {
-            auth.sendPasswordResetEmail(email).await()
+            val email = rawEmail.trim()
+            if (!Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+                val msg = "Please enter a valid email address."
+                _authMessage.value = msg
+                return Result.failure(IllegalArgumentException(msg))
+            }
+            if (!authGateway.isReady) {
+                val initAttempt = initializeFirebaseIfConfigured()
+                if (initAttempt.isFailure || !authGateway.isReady) {
+                    val msg = missingAuthConfigMessage()
+                    _authMessage.value = msg
+                    return Result.failure(IllegalStateException(msg))
+                }
+            }
+
+            _isEmailPasswordProviderDisabled.value = false
+            _authMessage.value = null
+            authGateway.sendPasswordResetEmail(email)
             Result.success(Unit)
         } catch (ce: CancellationException) {
             throw ce
-        } catch (e: FirebaseAuthException) {
-            val msg = when (e.errorCode) {
-                "ERROR_OPERATION_NOT_ALLOWED" -> {
-                    _isEmailPasswordProviderDisabled.value = true
-                    "Password reset requires Email/Password sign-in to be enabled in Firebase Console (project ${firebaseProjectId ?: "this project"} → Authentication → Sign-in method)."
-                }
-                "ERROR_NETWORK_REQUEST_FAILED" ->
-                    "Network error. Check your internet connection and retry."
-                "ERROR_TOO_MANY_REQUESTS" ->
-                    "Too many requests. Please wait before trying again."
-                else -> "Could not send reset link. Please try again."
-            }
-            _authMessage.value = msg
-            Result.failure(e)
         } catch (e: Exception) {
-            Log.w(TAG, "Password reset failed (${e.javaClass.simpleName})")
-            val msg = "Could not send reset link. Please try again."
-            _authMessage.value = msg
+            val mapped = FirebaseAuthErrorMapper.map(AuthOperation.PASSWORD_RESET, e, firebaseProjectId)
+            Log.w(TAG, "Password reset failed [code=${mapped.sanitizedCode}]")
+            if (mapped.marksEmailPasswordProviderDisabled) {
+                _isEmailPasswordProviderDisabled.value = true
+            }
+            _authMessage.value = mapped.userMessage
             Result.failure(e)
         } finally {
             _isBusy.value = false
+            authMutex.unlock()
         }
     }
 
     suspend fun attemptSilentGoogleSignIn(context: Context) {
-        val auth = firebaseAuth ?: return
-        if (auth.currentUser != null) return
+        if (!authGateway.isReady || authGateway.currentUser() != null) return
         val activity = context.findActivity() ?: return
         val serverClientId = runCatching { appContext.getString(R.string.default_web_client_id) }.getOrNull()
         if (serverClientId.isNullOrBlank() || serverClientId == "placeholder_client_id") return
@@ -511,9 +559,11 @@ class AuthRepository(
             val cred = result.credential
             if (cred is CustomCredential && cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val googleCred = GoogleIdTokenCredential.createFrom(cred.data)
-                auth.signInWithCredential(
-                    GoogleAuthProvider.getCredential(googleCred.idToken, null)
-                ).await()
+                authGateway.signInWithGoogleIdToken(
+                    idToken = googleCred.idToken,
+                    fallbackName = googleCred.displayName,
+                    fallbackPhoto = googleCred.profilePictureUri?.toString()
+                )
             }
         } catch (ce: CancellationException) {
             throw ce
@@ -525,27 +575,29 @@ class AuthRepository(
     }
 
     suspend fun signInWithGoogle(context: Context): Result<AuthSessionState.Authenticated> {
-        if (_isBusy.value) {
+        if (!authMutex.tryLock()) {
             return Result.failure(IllegalStateException("Authentication already in progress."))
         }
-        val activity = context.findActivity()
-            ?: return Result.failure(IllegalStateException("Activity context required for sign-in."))
-        val auth = firebaseAuth
-            ?: run {
-                val msg = "Firebase Auth is not configured in this build (missing google-services.json)."
+        _isBusy.value = true
+        return try {
+            val activity = context.findActivity()
+                ?: return Result.failure(IllegalStateException("Activity context required for sign-in."))
+            if (!authGateway.isReady) {
+                val initAttempt = initializeFirebaseIfConfigured()
+                if (initAttempt.isFailure || !authGateway.isReady) {
+                    val msg = missingAuthConfigMessage()
+                    _authMessage.value = msg
+                    return Result.failure(IllegalStateException(msg))
+                }
+            }
+            val serverClientId = runCatching { appContext.getString(R.string.default_web_client_id) }.getOrNull()
+            if (serverClientId.isNullOrBlank() || serverClientId == "placeholder_client_id") {
+                val msg = "Google OAuth Web Client ID is missing in Firebase configuration (default_web_client_id)."
                 _authMessage.value = msg
                 return Result.failure(IllegalStateException(msg))
             }
-        val serverClientId = runCatching { appContext.getString(R.string.default_web_client_id) }.getOrNull()
-        if (serverClientId.isNullOrBlank() || serverClientId == "placeholder_client_id") {
-            val msg = "Google OAuth Web Client ID is missing in Firebase configuration (default_web_client_id)."
-            _authMessage.value = msg
-            return Result.failure(IllegalStateException(msg))
-        }
 
-        _isBusy.value = true
-        _authMessage.value = null
-        return try {
+            _authMessage.value = null
             val credentialManager = CredentialManager.create(activity)
             val googleOption = GetSignInWithGoogleOption.Builder(serverClientId).build()
             val request = GetCredentialRequest.Builder()
@@ -560,47 +612,37 @@ class AuthRepository(
                 throw IllegalStateException("Unsupported credential type returned.")
             }
             val googleCred = GoogleIdTokenCredential.createFrom(credential.data)
-            val authResult = auth.signInWithCredential(
-                GoogleAuthProvider.getCredential(googleCred.idToken, null)
-            ).await()
-            val user = authResult.user
-                ?: throw IllegalStateException("Google authentication succeeded without a user record.")
+            val user = authGateway.signInWithGoogleIdToken(
+                idToken = googleCred.idToken,
+                fallbackName = googleCred.displayName,
+                fallbackPhoto = googleCred.profilePictureUri?.toString()
+            )
 
-            val resolvedName = user.displayName?.takeIf { it.isNotBlank() }
-                ?: googleCred.displayName?.takeIf { it.isNotBlank() }
-                ?: "AccessPath Member"
-            val resolvedPhoto = user.photoUrl?.toString()
-                ?: googleCred.profilePictureUri?.toString()
-
-            runCatching {
-                firestoreSyncRepository?.upsertPrivateProfile(
-                    uid = user.uid,
-                    profile = UserProfile(
-                        id = user.uid,
-                        fullName = resolvedName,
-                        email = user.email.orEmpty(),
-                        isEmailVerified = user.isEmailVerified,
-                        preferredProfile = AccessibilityProfile.GENERAL
-                    )
-                )
+            val profileResult = persistInitialPrivateProfile(
+                uid = user.uid,
+                fullName = user.displayName,
+                email = user.email,
+                isVerified = user.isEmailVerified
+            )
+            if (profileResult != null && profileResult.isFailure) {
+                markPendingProfileSync(uid = user.uid, fullName = user.displayName, email = user.email)
+                _pendingProfileSyncNotice.value =
+                    "Signed in! Cloud profile sync is queued and will retry automatically."
+            } else {
+                clearPendingProfileSync()
             }
 
             secureVault.putBoolean(SecureVault.KEY_ONBOARDING_DONE, true)
             secureVault.putBoolean(SecureVault.KEY_GUEST_MODE_ACTIVE, false)
-            val authenticated = AuthSessionState.Authenticated(
-                uid = user.uid,
-                displayName = resolvedName,
-                email = user.email.orEmpty(),
-                isEmailVerified = user.isEmailVerified,
-                photoUrl = resolvedPhoto
-            )
+            val authenticated = user.toSessionState() as AuthSessionState.Authenticated
             _sessionState.value = authenticated
+            hasNavigatedFromSplash = true
             _entryDestination.value = AuthEntryDestination.MAIN_APP
             Result.success(authenticated)
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: GetCredentialCancellationException) {
-            Log.w(TAG, "Google sign-in cancelled (${e.type}): ${e.errorMessage}")
+            Log.w(TAG, "Google sign-in cancelled (${e.type})")
             val msg = "Sign-in was cancelled. Please select a Google account to continue."
             _authMessage.value = msg
             Result.failure(e)
@@ -609,33 +651,23 @@ class AuthRepository(
             _authMessage.value = msg
             Result.failure(Exception(msg))
         } catch (e: GoogleIdTokenParsingException) {
-            Log.w(TAG, "Google ID token parsing failed: ${e.message}")
+            Log.w(TAG, "Google ID token parsing failed (${e.javaClass.simpleName})")
             val msg = "Could not verify the Google account token. Please try again."
             _authMessage.value = msg
             Result.failure(e)
         } catch (e: GetCredentialException) {
-            Log.w(TAG, "Google credential error (${e.type}): ${e.errorMessage}")
+            Log.w(TAG, "Google credential error (${e.type})")
             val msg = "Google Sign-In failed. Please try again."
             _authMessage.value = msg
             Result.failure(e)
-        } catch (e: FirebaseAuthException) {
-            Log.w(TAG, "Firebase Google sign-in error (${e.errorCode}): ${e.message}")
-            val msg = when (e.errorCode) {
-                "ERROR_OPERATION_NOT_ALLOWED" ->
-                    "Google Sign-In is disabled in Firebase Console for project ${firebaseProjectId ?: "this project"}. Enable it under Authentication → Sign-in method."
-                "ERROR_NETWORK_REQUEST_FAILED" ->
-                    "Network error. Check your internet connection and retry."
-                else -> "Google Sign-In could not finish. Please try again."
-            }
-            _authMessage.value = msg
-            Result.failure(e)
         } catch (e: Exception) {
-            Log.w(TAG, "Google sign-in failed (${e.javaClass.simpleName}): ${e.message}")
-            val msg = "Could not complete Google Sign-In. Please try again."
-            _authMessage.value = msg
+            val mapped = FirebaseAuthErrorMapper.map(AuthOperation.GOOGLE_SIGN_IN, e, firebaseProjectId)
+            Log.w(TAG, "Google sign-in failed [code=${mapped.sanitizedCode}]")
+            _authMessage.value = mapped.userMessage
             Result.failure(e)
         } finally {
             _isBusy.value = false
+            authMutex.unlock()
         }
     }
 
@@ -645,61 +677,60 @@ class AuthRepository(
      * and redirects to Login so protected tabs aren't accessible via Back.
      */
     suspend fun signOut(context: Context) {
+        if (!authMutex.tryLock()) return
         _isBusy.value = true
         try {
             withContext(NonCancellable) {
-                firebaseAuth?.signOut()
-                runCatching {
-                    CredentialManager.create(context.applicationContext)
-                        .clearCredentialState(ClearCredentialStateRequest())
-                }
+                authGateway.signOut()
+                clearCredentialStateAction(context)
                 dao?.clearAccountScopedData()
                 secureVault.clearSessionSecrets()
             }
             _sessionState.value = AuthSessionState.Guest
             _authMessage.value = null
+            _pendingProfileSyncNotice.value = null
             _entryDestination.value = AuthEntryDestination.SIGN_IN
         } finally {
             _isBusy.value = false
+            authMutex.unlock()
         }
     }
 
     suspend fun deleteAccount(context: Context): Result<Unit> {
-        val auth = firebaseAuth
-            ?: return Result.failure(IllegalStateException("Account deletion requires an active signed-in session."))
-        val currentUser = auth.currentUser
-            ?: return Result.failure(IllegalStateException("No authenticated user session found."))
-
+        if (!authMutex.tryLock()) {
+            return Result.failure(IllegalStateException("Operation already in progress."))
+        }
         _isBusy.value = true
-        _authMessage.value = null
         return try {
+            if (!authGateway.isReady) {
+                return Result.failure(IllegalStateException("Account deletion requires an active signed-in session."))
+            }
+            val currentUser = authGateway.currentUser()
+                ?: return Result.failure(IllegalStateException("No authenticated user session found."))
+
+            _authMessage.value = null
             val uid = currentUser.uid
             withContext(NonCancellable) {
                 firestoreSyncRepository?.deleteAllUserData(uid)
                 dao?.clearAccountScopedData()
                 secureVault.clearSessionSecrets()
-                currentUser.delete().await()
-                runCatching {
-                    CredentialManager.create(context.applicationContext)
-                        .clearCredentialState(ClearCredentialStateRequest())
-                }
+                authGateway.deleteCurrentUser()
+                clearCredentialStateAction(context)
             }
             _sessionState.value = AuthSessionState.Guest
+            _pendingProfileSyncNotice.value = null
             _entryDestination.value = AuthEntryDestination.SIGN_IN
             Result.success(Unit)
         } catch (ce: CancellationException) {
             throw ce
-        } catch (e: FirebaseAuthRecentLoginRequiredException) {
-            val msg = "For security, please log in again before deleting your account."
-            _authMessage.value = msg
-            Result.failure(e)
         } catch (e: Exception) {
-            Log.w(TAG, "Account deletion failed (${e.javaClass.simpleName})")
-            val msg = "Could not delete account. Please verify connectivity and try again."
-            _authMessage.value = msg
+            val mapped = FirebaseAuthErrorMapper.map(AuthOperation.DELETE_ACCOUNT, e, firebaseProjectId)
+            Log.w(TAG, "Account deletion failed [code=${mapped.sanitizedCode}]")
+            _authMessage.value = mapped.userMessage
             Result.failure(e)
         } finally {
             _isBusy.value = false
+            authMutex.unlock()
         }
     }
 

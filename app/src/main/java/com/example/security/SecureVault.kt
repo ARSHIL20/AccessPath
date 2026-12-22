@@ -158,6 +158,9 @@ class SecureVault(context: Context) {
         const val KEY_VOICE_GUIDANCE_ENABLED = "voice_guidance_enabled"
         const val KEY_AUTO_PLAY_CAROUSELS = "auto_play_carousels"
         const val KEY_RECENTLY_VIEWED_PREFIX = "recently_viewed_entries_"
+        const val KEY_PENDING_PROFILE_SYNC_UID = "pending_profile_sync_uid"
+        const val KEY_PENDING_PROFILE_NAME = "pending_profile_sync_name"
+        const val KEY_PENDING_PROFILE_EMAIL = "pending_profile_sync_email"
 
         fun recentlyViewedKeyFor(uid: String?): String {
             val safeId = uid?.trim()?.replace(Regex("[^a-zA-Z0-9_-]"), "_").orEmpty()

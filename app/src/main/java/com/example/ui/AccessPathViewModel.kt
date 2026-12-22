@@ -230,6 +230,9 @@ class AccessPathViewModel(
     val firebaseProjectId: String?
         get() = authRepository?.firebaseProjectId
 
+    val firebaseConfigError: String?
+        get() = authRepository?.firebaseConfigError
+
     // Accessibility Passport & User Profile
     val accessibilityPassport: StateFlow<AccessibilityPassport> = profileRepository.accessibilityPassport
     val userProfile: StateFlow<UserProfile> = profileRepository.userProfile
@@ -363,6 +366,7 @@ class AccessPathViewModel(
                                 email = session.email,
                                 isVerified = session.isEmailVerified
                             )
+                            authRepository.retryPendingProfileSync()
                             startRecentPhotosListener()
                         }
                         AuthSessionState.Guest -> {
@@ -371,6 +375,13 @@ class AccessPathViewModel(
                             profileRepository.bindAuthenticatedUser(null, null, null, false)
                             recentPhotosJob?.cancel()
                         }
+                    }
+                }
+            }
+            viewModelScope.launch {
+                authRepository.pendingProfileSyncNotice.collect { notice ->
+                    if (!notice.isNullOrBlank()) {
+                        _transientNotice.value = notice
                     }
                 }
             }

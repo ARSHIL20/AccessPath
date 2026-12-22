@@ -3,13 +3,18 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,7 +37,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import com.example.ui.theme.AppContentWidth
+import com.example.ui.theme.computeAdaptiveLayoutSpec
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.AppCity
@@ -98,13 +106,29 @@ fun NotificationsScreen(
             )
         }
     ) { innerPadding ->
-        LazyColumn(
+        val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(AppSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
+            contentAlignment = Alignment.TopCenter
         ) {
+            val layoutSpec = computeAdaptiveLayoutSpec(
+                availableWidthDp = maxWidth,
+                fontScale = LocalDensity.current.fontScale
+            )
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = AppContentWidth.readableMax),
+                contentPadding = PaddingValues(
+                    start = layoutSpec.horizontalPadding,
+                    top = AppSpacing.lg,
+                    end = layoutSpec.horizontalPadding,
+                    bottom = AppSpacing.lg + navBottomPadding
+                ),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
+            ) {
             item {
                 Text(
                     text = "${activeAlerts.size} active accessibility alerts in ${selectedCity.shortName}",
@@ -223,6 +247,7 @@ fun NotificationsScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

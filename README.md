@@ -109,18 +109,18 @@ AccessPath combines structured data modeling, offline-first persistence, cloud s
 | Feature | Description | Implementation Status |
 | --- | --- | --- |
 | **Splash Screen & Startup Flow** | `#080B0A` native + Compose splash screen with transparent neon-green logo, subtle fade/scale animation (`0.95 → 1.0`), reduced-motion support, init retry state, and auth gating before navigation. | Implemented |
-| **Firebase Authentication** | Email/Password login, registration with password policy, password reset email with 60s resend cooldown, and `AuthStateListener` session resolution. | Implemented *(enable Email/Password provider in Console)* |
+| **Firebase Authentication** | Email/Password login, registration with password policy, password reset email with 60s resend cooldown, `FirebaseConfigValidator`, sanitized `FirebaseAuthErrorMapper`, separated Auth vs. Firestore profile sync with offline queue recovery, concurrent submit `Mutex`, and `AuthStateListener` session resolution. | Implemented *(enable Email/Password provider in Firebase Console)* |
 | **Google Sign-In** | Jetpack Credential Manager + Google ID token exchange with Firebase Auth. | Implemented |
-| **Logout & Session Isolation** | Separated bottom `Log Out` button on Profile with confirmation dialog; signs out of Firebase, clears Credential Manager state, wipes account-scoped Room tables & session vault keys, and returns to Login. | Implemented |
+| **Logout & Session Isolation** | Separated bottom `Log Out` button on Profile with confirmation dialog; signs out of Firebase, clears Credential Manager state (with timeout guard), wipes account-scoped Room tables & session vault keys, clears in-memory saved/planned caches, and returns to Login. | Implemented |
 | **Home Screen** | Minimal task-focused layout with redesigned 16:9 automatic photo carousel cards, neon-green active dots, photo count badge, accessibility status/icons, bookmark, View Details, Directions, and `"View All"` link to Explore. | Implemented |
 | **Explore Catalog** | Dedicated catalog with search, category & accessibility filters, sort options, Grid/List layout toggle, **Ask AccessPath** sheet, and **Add Venue** FAB with multi-photo upload. | Implemented |
-| **Interactive Maps** | Live Google Maps Compose when `MAPS_API_KEY` is provided; automatic interactive Canvas fallback with zoom, pan, recenter, fullscreen mode, and venue clustering when missing. | Implemented *(live tiles require `MAPS_API_KEY`)* |
+| **Interactive Maps** | Live Google Maps Compose when `MAPS_API_KEY` is provided; automatic interactive Canvas fallback with safe-area header spacing, search bar, category filters, zoom, pan, recenter, fullscreen mode, and venue clustering when missing. | Implemented *(live tiles require `MAPS_API_KEY`)* |
 | **GPS Integration** | Runtime `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` flow using Android `LocationManager` for nearest-venue distance labels, recentering, and Add Venue location selection. | Implemented |
 | **Route Navigation** | Hands off selected venue coordinates to external map apps (`geo:` / Google Maps directions URL intent). In-app turn-by-turn routing is not built yet. | Partially Implemented |
 | **Smart Automatic Image Carousels** | Reusable `HorizontalPager` carousel (Home cards, Explore/Search cards, Saved cards, Venue Details hero) with 3s right-to-left looping slide, manual swipe, prev/next, Play/Pause, neon-green active dots, counter, static 1-photo mode, `"No photos available."` empty state, preloading, and auto-pause on drag/background/off-screen/Reduced Motion/Settings toggle. | Implemented |
 | **Place Details** | Smart photo carousel hero, `"Add Photos"` append flow, `Can I Visit?` suitability card, 7-stage journey breakdown, sensory notes, barrier reporting/verification, reviews, helpful votes, Quick Step Check, and visit planner. | Implemented |
 | **Full-Screen Photo Gallery** | Black-background `HorizontalPager` with swipe, pinch/double-tap zoom, counter, prev/next arrows, category badge, description, upload date, Play/Pause slideshow (pauses on zoom/drag), and **Report Photo** dialog (`photo_reports`). | Implemented |
-| **Saved & Compare Venues** | Offline bookmarks, side-by-side comparison for up to 3 venues, recently viewed strip, and visit plans with checklists. | Implemented |
+| **Saved, Recently Viewed & Compare** | Standardized safe-area headers, offline bookmarks, chronological **Recently Viewed** history (`Today` / `Yesterday` / `Earlier`, search, remove, clear-history dialog, per-account isolation), side-by-side comparison for up to 3 venues, and visit plans with checklists. | Implemented |
 | **Barrier Reporting & Alerts** | Post, confirm, dispute, resolve, and expire temporary barriers across 7 journey stages; dedicated **Alerts** screen sorted by recency with severity badges. | Implemented |
 | **Accessibility Passport & Family Mode** | Custom essential/preferred requirement profiles and combined Family Mode requirements driving suitability matching. | Implemented |
 | **AI Accessibility Summaries** | OkHttp calls to Gemini REST API when `GEMINI_API_KEY` is set; deterministic local synthesis grounded in venue facts and alerts when offline or unconfigured. | Implemented *(cloud calls require `GEMINI_API_KEY`)* |
@@ -129,7 +129,7 @@ AccessPath combines structured data modeling, offline-first persistence, cloud s
 | **Responsive Adaptive Layout** | `WindowSizeClass`-style width breakpoints switching from bottom `NavigationBar` on phones to side `NavigationRail` on tablets/foldables (`≥ 600dp`), supporting portrait and landscape. | Implemented |
 | **Voice Guidance Preference** | Toggle persisted in `SecureVault` on Profile settings; `TextToSpeech` spoken guidance engine is not wired yet. | Partially Implemented |
 | **Push Notifications Preference** | Alerts toggle persisted in `SecureVault` on Profile settings; in-app Alerts screen works, while Firebase Cloud Messaging (FCM) push delivery is not integrated yet. | Partially Implemented |
-| **Cloud Photo Upload** | User-uploaded photos stored in Firebase Cloud Storage are not yet integrated; starter venues use bundled local images. | Planned |
+| **Cloud Photo Upload** | WebP compression, EXIF stripping, Firebase Storage upload (`FirebaseStoragePhotoRepository.kt`), Firestore photo metadata, and `storage.rules` enforcement for user-contributed venue photos. | Implemented *(requires Firebase Storage enabled & rules deployed in Console)* |
 
 ---
 
@@ -188,14 +188,14 @@ Exact versions verified from `gradle/libs.versions.toml` and `app/build.gradle.k
 | **Local Database** | Room (Runtime, KTX, KSP Compiler) | Room `2.7.0`, KSP `2.3.5` | Offline-first SQLite storage (`accesspath_local.db`, schema v2) |
 | **Security Storage** | Android Keystore (`AES/GCM/NoPadding`) | `SecureVault.kt` | Encrypted local preferences & session metadata |
 | **Authentication** | Firebase Auth + Credential Manager + Google ID | Firebase BOM `34.17.0`, Credentials `1.5.0`, Google ID `1.1.1` | Email/Password, Password Reset, and Google Sign-In |
-| **Cloud Database** | Cloud Firestore | Firebase BOM `34.17.0` | Cloud sync repository & zero-trust `firestore.rules` |
+| **Cloud Database & Storage** | Cloud Firestore + Firebase Storage | Firebase BOM `34.17.0` | Cloud sync (`firestore.rules`), WebP photo uploads (`storage.rules`) |
 | **Maps & Location** | Maps Compose, Play Services Maps/Places, `LocationManager` | Maps Compose `6.4.1`, Play Services Maps `19.0.0`, Places `4.1.0`, Location `21.3.0` | Live map rendering (with Canvas fallback) & GPS distance/recenter |
 | **Networking & AI** | OkHttp + `org.json` | OkHttp `4.10.0` | Optional Gemini REST API calls with offline synthesis fallback |
 | **Image Loading** | Coil Compose | `2.7.0` | Efficient image loading in cards and gallery |
-| **Build Config / Secrets** | Secrets Gradle Plugin + Google Services Plugin | Secrets `2.0.1`, Google Services `4.5.0` | Injects `.env` keys into `BuildConfig` & manifest placeholders |
-| **Testing** | JUnit 4, Robolectric, Compose UI Test | JUnit `4.13.2`, Robolectric `4.16.1`, Coroutines Test `1.10.2` | Local JVM unit, database migration, and Compose UI tests |
+| **Build Config / Secrets** | Secrets Gradle Plugin + Google Services Plugin | Secrets `2.0.1`, Google Services `4.5.0` | Injects `.env` keys into `BuildConfig`, manifest placeholders & `google-services` |
+| **Testing** | JUnit 4, Robolectric, Compose UI Test | JUnit `4.13.2`, Robolectric `4.16.1`, Coroutines Test `1.10.2` | Local JVM unit, database migration, auth, and Compose UI tests |
 
-> **Not currently used:** Flutter, React Native, Retrofit, Moshi, DataStore, CameraX, Firebase Cloud Storage, Firebase Realtime Database, Firebase Cloud Messaging, and Firebase App Check are **not** active dependencies in `app/build.gradle.kts`.
+> **Not currently used:** Flutter, React Native, Retrofit, Moshi, DataStore, CameraX, Firebase Realtime Database, Firebase Cloud Messaging, and Firebase App Check are **not** active dependencies in `app/build.gradle.kts`.
 
 ---
 
@@ -257,9 +257,9 @@ flowchart TB
 
 ### Architectural Notes
 - **Data flow:** Unidirectional—screens observe immutable `StateFlow` snapshots via `collectAsStateWithLifecycle()` and dispatch events into `AccessPathViewModel`.
-- **Authentication flow:** `AuthRepository` owns `StartupAuthState`, `AuthSessionState`, and `AuthEntryDestination`, ensuring cold launches resolve Firebase Auth before leaving `SPLASH`.
-- **Offline-first persistence:** Reads and writes hit Room immediately; Firestore sync methods are invoked when an authenticated Firebase session and config are present.
-- **Error handling:** Missing `google-services.json`, `MAPS_API_KEY`, or `GEMINI_API_KEY` never crash the app—auth surfaces clear setup guidance, the map uses an interactive Canvas fallback, and AI summaries fall back to deterministic evidence synthesis.
+- **Authentication & recovery flow:** `AuthRepository` coordinates `AuthGateway` (`FirebaseAuthGateway`), `FirebaseConfigValidator`, and `FirebaseAuthErrorMapper`, resolving Firebase Auth before leaving `SPLASH`. During Email/Password registration and Google Sign-In, Firebase Auth creation is separated from Firestore `private_profile/main` persistence; if Firestore profile creation fails offline, the authenticated session is preserved and `retryPendingProfileSync()` retries automatically once synced.
+- **Offline-first persistence:** Reads and writes hit Room immediately; Firestore and Storage sync methods run against the named Firestore database (`R.string.firestore_database_id`) and Storage bucket when an authenticated Firebase session is active.
+- **Error handling:** Missing config keys, disabled Email/Password sign-in providers (`ERROR_OPERATION_NOT_ALLOWED`), missing `MAPS_API_KEY`, or missing `GEMINI_API_KEY` never crash the app—auth surfaces explicit recovery diagnostics without secret leakage, the map uses an interactive Canvas fallback, and AI summaries fall back to deterministic evidence synthesis.
 - **Context safety:** `MainActivity` wraps resources in `LocalizedContextWrapper` and explicitly provides `LocalActivityResultRegistryOwner` and `LocalOnBackPressedDispatcherOwner` so permission launchers and `BackHandler` stay intact during in-app English/Hindi switching.
 
 ---
@@ -329,31 +329,31 @@ flowchart LR
 
 ## Firebase Integration
 
-AccessPath integrates **Firebase Authentication** and **Cloud Firestore** (via Firebase BOM `34.17.0`).
+AccessPath integrates **Firebase Authentication**, **Cloud Firestore** (named database), and **Firebase Cloud Storage** (via Firebase BOM `34.17.0`).
 
 | Service | Status in Repository | Role |
 | --- | --- | --- |
-| **Firebase Authentication** | Integrated in code (`AuthRepository.kt`) | Email/Password login & registration, password reset emails, Google Sign-In via Credential Manager, session tracking, account deletion. |
-| **Cloud Firestore** | Integrated in code (`FirestoreSyncRepository.kt`, `firestore.rules`, `firebase-blueprint.json`) | Owner-isolated user profiles, preferences, bookmarks, visit plans, and authenticated community venues/reviews/barrier reports. |
-| **Firebase Cloud Storage** | Not integrated | Not used; starter venue photos are local drawables. |
+| **Firebase Authentication** | Integrated (`AuthRepository.kt`, `AuthGateway.kt`, `FirebaseConfigValidator.kt`) | Email/Password login & registration, password reset emails, Google Sign-In via Credential Manager, session tracking, error mapping, and account deletion. |
+| **Cloud Firestore** | Integrated (`FirestoreSyncRepository.kt`, `firestore.rules`, `firebase-blueprint.json`) | Owner-isolated user profiles, preferences, bookmarks, visit plans, and authenticated community venues, photos, photo reports, reviews, and barrier reports. |
+| **Firebase Cloud Storage** | Integrated (`FirebaseStoragePhotoRepository.kt`, `VenuePhotoProcessor.kt`, `storage.rules`) | Compressed WebP venue accessibility photograph uploads (max 10 photos, 10 MB each, EXIF stripped). |
 | **Firebase Realtime Database** | Not integrated | Not used. |
 | **Firebase Cloud Messaging (FCM)** | Not integrated | Not used (alerts screen uses Room/Firestore state; notification toggle is local preference only). |
 | **Firebase App Check** | Commented out in Gradle | Not active in this build. |
 
 ### Configuration Status in This Workspace
-This repository **does not bundle** live Firebase project credentials:
-- `app/google-services.json` is **absent**.
-- `app/src/main/res/values/firebase_applet_config.xml` is **absent**.
-- `default_web_client_id` in `app/src/main/res/values/strings.xml` is set to `placeholder_client_id`.
-- `app/build.gradle.kts` sets `googleServices { missingGoogleServicesStrategy = WARN }` so compilation succeeds without secrets.
+This workspace is connected to Firebase project **`gen-lang-client-0105447914`** for Android package `com.aistudio.accesspath.trkqmn`:
+- `app/google-services.json` **is present** with matching `package_name` and debug `SHA-1` certificate hash.
+- `app/src/main/res/values/firebase_applet_config.xml` **is present** and configures the named Firestore database ID (`R.string.firestore_database_id`).
+- `processDebugGoogleServices` injects `project_id`, `google_app_id`, `google_api_key`, and `default_web_client_id`, enabling **Google Sign-In**.
+- **Action needed in Firebase Console for live Email/Password Sign-Up:** Under *Firebase Console → Project `gen-lang-client-0105447914` → Authentication → Sign-in method*, **enable the Email/Password provider**. While disabled, Firebase returns `ERROR_OPERATION_NOT_ALLOWED` (`RecaptchaAction(action=signUpPassword)`); the app catches this, explains the Console setting, and offers immediate **Continue with Google** or retry.
 
-### How to Enable Live Firebase
-1. Create a Firebase project in the Firebase Console and register Android package `com.aistudio.accesspath.trkqmn`.
-2. Add your debug/release **SHA-1** and **SHA-256** fingerprints in Project Settings (required for Google Sign-In).
-3. Enable **Email/Password** and **Google** providers under *Authentication → Sign-in method*.
-4. Create a **Cloud Firestore** database and deploy `firestore.rules` (using Firebase CLI: `firebase deploy --only firestore:rules`).
-5. Download `google-services.json` and place it at `app/google-services.json` (never commit private project configs publicly if restricted).
-6. Replace `default_web_client_id` (via generated `google-services.json` / `strings.xml`) with your real OAuth 2.0 Web Client ID to automatically reveal the **Continue with Google** button.
+### Deploying / Re-configuring Firebase
+1. In **Firebase Console** (`gen-lang-client-0105447914`, or your own cloned Firebase project for package `com.aistudio.accesspath.trkqmn`), ensure both **Email/Password** and **Google** providers are enabled under *Authentication → Sign-in method*.
+2. Deploy Firestore and Storage security rules using Firebase CLI:
+   ```bash
+   firebase deploy --only firestore:rules,storage
+   ```
+3. If targeting your own Firebase project, register your debug/release **SHA-1** and **SHA-256** fingerprints, replace `app/google-services.json`, and update `app/src/main/res/values/firebase_applet_config.xml` with your Firestore database ID.
 
 ---
 
@@ -369,7 +369,9 @@ AccessPath uses **two complementary stores**: **Cloud Firestore** for authentica
 | `/users/{userId}/accessibility_preferences/{docId}` | Owner read/write | `userId`, `activeProfileId`, `essentialRequirements[]`, `preferredRequirements[]`, `familyModeEnabled`, `minimizeLocationCollection`, `shareProfileInReviews`, `hidePersonalChecklistNotes`, `preferredLanguage`, `createdAt`, `updatedAt` |
 | `/users/{userId}/bookmarks/{placeId}` | Owner read/create/delete (`update: false`) | `userId`, `placeId`, `createdAt` |
 | `/users/{userId}/visit_plans/{placeId}` | Owner read/write | `userId`, `placeId`, `plannedDateLabel`, `notes`, `checklistItems[]`, `createdAt`, `updatedAt` |
-| `/community_venues/{venueId}` | Authenticated read/create; author update/delete | `authorUid`, `name`, `category`, `address`, `neighborhood`, `description`, `openingHours`, `lat`, `lng`, `supportedTags[]`, `amenityDetails[]`, `createdAt`, `updatedAt` |
+| `/community_venues/{venueId}` | Authenticated read/create; author update/delete | `authorUid`, `name`, `category`, `address`, `neighborhood`, `description`, `openingHours`, `lat`, `lng`, `supportedTags[]`, `amenityDetails[]`, `city`, `state`, `pinCode`, `contactPhone`, `website`, `coverPhotoId`, `photoCount`, `accessibilityFeatures`, `potentialBarriersNote`, `verificationStatus`, `createdAt`, `updatedAt` |
+| `/community_venues/{venueId}/photos/{photoId}` | Authenticated read/create (`moderationStatus == 'pending'`); uploader update/delete | `venueId`, `storagePath`, `downloadUrl`, `category`, `description`, `uploadedBy`, `uploaderName`, `displayOrder`, `isCover`, `moderationStatus`, `uploadedAt` |
+| `/photo_reports/{reportId}` | Authenticated read/create | `reporterUid`, `venueId`, `photoId`, `reason`, `details`, `createdAt` |
 | `/community_reviews/{reviewId}` | Authenticated read/create; author edit or ±1 `helpfulCount` | `authorUid`, `placeId`, `authorDisplayName`, `authorRole`, `stepFreeRating`..`wayfindingRating` (`1..5`), `comment`, `helpfulCount`, `createdAt`, `updatedAt` |
 | `/barrier_reports/{reportId}` | Authenticated read/create; terminal lock once `RESOLVED` | `authorUid`, `placeId`, `stageId`, `title`, `description`, `severityName`, `statusName`, `confirmationsCount`, `disputesCount`, `expiresAtMillis`, `createdAt`, `updatedAt` |
 
@@ -461,40 +463,42 @@ Generated directly from the workspace layout (excluding build outputs, caches, a
 AccessPath/
 ├── app/
 │   ├── build.gradle.kts                  # App config, SDK versions, signing, dependencies
-│   ├── src/
-│   │   ├── main/
-│   │   │   ├── AndroidManifest.xml       # Permissions, Maps meta-data, splash theme
-│   │   │   ├── java/com/example/
-│   │   │   │   ├── MainActivity.kt       # Native splash handoff, edge-to-edge, LocalizedContextWrapper
-│   │   │   │   ├── data/
-│   │   │   │   │   ├── AccessPathRepository.kt
-│   │   │   │   │   ├── GeminiAiService.kt
-│   │   │   │   │   ├── SamplePlacesData.kt
-│   │   │   │   │   ├── UserProfileRepository.kt
-│   │   │   │   │   ├── local/            # Room DB, DAO, Entities, MIGRATION_1_2
-│   │   │   │   │   └── remote/           # FirestoreSyncRepository & error handler
-│   │   │   │   ├── model/                # Domain models, CanIVisitEngine, City/Passport logic
-│   │   │   │   ├── security/
-│   │   │   │   │   └── SecureVault.kt    # Android Keystore AES-256-GCM preferences vault
-│   │   │   │   └── ui/
-│   │   │   │       ├── AccessPathApp.kt  # Auth Crossfade gate + 5-tab adaptive NavHost
-│   │   │   │       ├── AccessPathViewModel.kt
-│   │   │   │       ├── auth/             # AuthRepository (Firebase Auth + Credential Manager)
-│   │   │   │       ├── components/       # Cards, badges, map, dialogs, shared controls
-│   │   │   │       ├── screens/          # Splash, Auth, Home, Explore, Map, Saved, Profile, Detail, Gallery, Alerts
-│   │   │   │       └── theme/            # Color, Type, DesignTokens, Theme (Dark/Light/HC)
-│   │   │   └── res/
-│   │   │       ├── drawable/             # Transparent logo, splash/launcher layers, sample venue photos
-│   │   │       ├── font/                 # Bundled plus_jakarta_sans.ttf & inter.ttf
-│   │   │       ├── mipmap-*/             # Adaptive, round, monochrome, and density launcher icons
-│   │   │       ├── values/               # colors.xml, strings.xml, themes.xml
-│   │   │       ├── values-hi/            # Hindi localization strings
-│   │   │       └── xml/                  # backup_rules, data_extraction_rules, network_security_config
-│   │   ├── test/java/com/example/        # Robolectric UI, DB, engine, and unit tests
-│   │   └── androidTest/java/com/example/ # Android template instrumentation test
+│   ├── google-services.json              # Provisioned Firebase Android config (gen-lang-client-0105447914)
+│   └── src/
+│       ├── main/
+│       │   ├── AndroidManifest.xml       # Permissions, Maps meta-data, FileProvider, splash theme
+│       │   ├── java/com/example/
+│       │   │   ├── MainActivity.kt       # Native splash handoff, edge-to-edge, LocalizedContextWrapper
+│       │   │   ├── data/
+│       │   │   │   ├── AccessPathRepository.kt
+│       │   │   │   ├── GeminiAiService.kt
+│       │   │   │   ├── SamplePlacesData.kt
+│       │   │   │   ├── UserProfileRepository.kt
+│       │   │   │   ├── local/            # Room DB, DAO, Entities, MIGRATION_1_2
+│       │   │   │   └── remote/           # FirestoreSyncRepository, FirebaseStoragePhotoRepository, VenuePhotoProcessor, FirestoreErrorHandler
+│       │   │   ├── model/                # Domain models, CanIVisitEngine, City/Passport/Photo models
+│       │   │   ├── security/
+│       │   │   │   └── SecureVault.kt    # Android Keystore AES-256-GCM preferences & pending sync vault
+│       │   │   └── ui/
+│       │   │       ├── AccessPathApp.kt  # Auth Crossfade gate + 5-tab adaptive NavHost
+│       │   │       ├── AccessPathViewModel.kt
+│       │   │       ├── auth/             # AuthRepository, AuthGateway, FirebaseConfigValidator
+│       │   │       ├── components/       # Cards, photo carousels, uploader, map, dialogs, shared controls
+│       │   │       ├── screens/          # Splash, Auth, Home, Explore, Map, Saved, RecentlyViewed, Profile, Detail, Gallery, Alerts
+│       │   │       └── theme/            # Color, Type, DesignTokens, Theme (Dark/Light/HC)
+│       │   └── res/
+│       │       ├── drawable/             # Transparent logo, splash/launcher layers, sample venue photos
+│       │       ├── font/                 # Bundled plus_jakarta_sans.ttf & inter.ttf
+│       │       ├── mipmap-*/             # Adaptive, round, monochrome, and density launcher icons
+│       │       ├── values/               # colors.xml, firebase_applet_config.xml, strings.xml, themes.xml
+│       │       ├── values-hi/            # Hindi localization strings
+│       │       └── xml/                  # backup_rules, data_extraction_rules, file_paths, network_security_config
+│       ├── test/java/com/example/        # Auth, UI, layout/recently-viewed, venue photo/carousel, Robolectric & unit tests
+│       └── androidTest/java/com/example/ # Android template instrumentation test
 ├── gradle/libs.versions.toml             # Centralized version catalog
 ├── firebase-blueprint.json               # Firestore schema blueprint
 ├── firestore.rules                       # Zero-trust Firestore security rules
+├── storage.rules                         # Firebase Cloud Storage image upload & ownership rules
 ├── firestore.test.js                     # Firestore rules test suite
 ├── firebase.json                         # Firebase CLI configuration
 ├── .env.example                          # Placeholder API keys template
@@ -551,8 +555,9 @@ Open the project in Android Studio and click **Run**, or use the Gradle wrapper 
 
 | Variable / File | Location | Required? | Purpose |
 | --- | --- | --- | --- |
-| `app/google-services.json` | `app/` | For live Auth & Firestore | Connects app to your Firebase project |
-| `default_web_client_id` | Firebase config / `strings.xml` | For Google Sign-In | Enables Credential Manager Google Sign-In button |
+| `app/google-services.json` | `app/` | Provisioned (`gen-lang-client-0105447914`) | Connects app to Firebase Auth, Firestore, and Storage |
+| `firebase_applet_config.xml` | `app/src/main/res/values/` | Provisioned | Supplies the named Cloud Firestore `firestore_database_id` |
+| `default_web_client_id` | Generated by `google-services` | Provisioned | Enables Credential Manager Google Sign-In |
 | `MAPS_API_KEY` | `.env` → `BuildConfig` & Manifest | Optional | Enables live Google Maps tiles & Places; falls back to Canvas map |
 | `GEMINI_API_KEY` | `.env` → `BuildConfig` | Optional | Enables Gemini cloud summaries; falls back to offline synthesis |
 
@@ -561,35 +566,36 @@ Open the project in Android Studio and click **Run**, or use the Gradle wrapper 
 ## Security and Privacy
 
 ### Implemented Protections
-- **Zero-Trust Firestore Rules (`firestore.rules`):** Default-deny catch-all (`allow read, write: if false`); owner-only isolation under `/users/{userId}/*`; strict field allowlists, type/length validation, `request.time` timestamp checks, immutable `authorUid`/`createdAt`, ±1 `helpfulCount` delta enforcement, and terminal status locking once a barrier report is `RESOLVED`.
-- **Encrypted Local Preferences (`SecureVault.kt`):** Uses hardware-backed **Android Keystore (`AES/GCM/NoPadding`, 256-bit key)** to encrypt language, theme, city, guest state, recent searches, and display preferences.
+- **Zero-Trust Firestore & Storage Rules (`firestore.rules`, `storage.rules`):** Default-deny catch-all (`allow read, write: if false`); owner-only isolation under `/users/{userId}/*`; strict field allowlists, type/length validation, `request.time` timestamp checks, immutable `authorUid`/`createdAt`, ±1 `helpfulCount` delta enforcement, terminal status locking once a barrier report is `RESOLVED`, and authenticated image type/size (`<= 10 MB`) rules for venue photos.
+- **Encrypted Local Preferences (`SecureVault.kt`):** Uses hardware-backed **Android Keystore (`AES/GCM/NoPadding`, 256-bit key)** to encrypt language, theme, city, guest state, recent searches, pending profile sync keys, and display preferences.
 - **Database Secure Deletion:** Room opens with `PRAGMA secure_delete = ON` so deleted rows are overwritten in SQLite pages.
 - **Network & Backup Hardening:** `AndroidManifest.xml` enforces `android:allowBackup="false"` and `android:usesCleartextTraffic="false"` with explicit `network_security_config.xml`.
-- **Clean Session Logout:** `AuthRepository.signOut()` signs out of Firebase, clears Credential Manager state, deletes account-scoped Room data via `clearAccountScopedData()`, clears session vault secrets (while preserving device display/language preferences), and resets transient ViewModel caches before navigating back to Login.
-- **No Plaintext Password Storage:** Passwords are passed directly to Firebase Auth SDK and never persisted locally.
-- **PII Minimization:** `GeminiAiService` omits reviewer names from prompts; `AccessibilityPassport` exposes user-controlled privacy toggles (`minimizeLocationCollection`, `shareProfileInReviews`, `hidePersonalChecklistNotes`).
-- **Least-Privilege Runtime Permissions:** Location permissions (`ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION`) are requested only when triggered in the map view.
+- **Clean Session Logout:** `AuthRepository.signOut()` signs out of Firebase, clears Credential Manager state (with timeout safety), deletes account-scoped Room data via `clearAccountScopedData()`, clears session vault secrets (while preserving device display/language preferences), and resets ViewModel transient/saved/planned state before navigating back to Login.
+- **No Plaintext Password Storage or Secret Logging:** Passwords pass directly to Firebase Auth without trimming or persistence; `FirebaseConfigValidator` and `FirebaseAuthErrorMapper` never log API keys, ID tokens, or credentials.
+- **PII Minimization:** `GeminiAiService` omits reviewer names from prompts; `AccessibilityPassport` exposes user-controlled privacy toggles (`minimizeLocationCollection`, `shareProfileInReviews`, `hidePersonalChecklistNotes`); `VenuePhotoProcessor` strips EXIF/GPS tags before photo upload.
+- **Least-Privilege Runtime Permissions:** Location (`ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION`) and Camera (`CAMERA`) permissions are requested only when explicitly invoked, and gallery multi-selection uses Android's zero-permission Photo Picker.
 
 ### Known Security Limitations
 - **Client-side `GEMINI_API_KEY`:** As noted inside `GeminiAiService.kt`, direct `BuildConfig.GEMINI_API_KEY` usage is intended only for local development testing. Production builds should proxy Gemini requests through an authenticated backend service with rate limiting.
 - **App Check not enabled:** Firebase App Check dependencies are currently commented out in `app/build.gradle.kts`.
-- **Unverified live backend:** Because `google-services.json` is not bundled here, Firestore rules and live Auth flows must be verified against a real Firebase project prior to production release.
+- **Email/Password Provider & Emulator Rules Pending Live Test:** Google Sign-In is configured in `google-services.json`, while the **Email/Password** provider in Firebase Console (`gen-lang-client-0105447914`) must be enabled by the project owner, and `@firebase/rules-unit-testing` requires Node dependencies + Firebase Emulator Suite to execute `firestore.test.js`.
 
 ---
 
 ## Testing and Performance
 
-Verification status reported honestly from this workspace:
+Verification status reported from the current workspace (**51 / 51 JVM & Robolectric tests passing**, zero failures):
 
 | Test Category | Test Suite / Check | Status |
 | --- | --- | --- |
-| **App Compilation** | `./gradlew` build (`compile_applet`) | Passed (zero errors; 2 minor deprecation warnings in `AccessPathDatabase.kt` & `AccessPathComponents.kt`) |
-| **Unit Test Compilation** | `./gradlew :app:compileDebugUnitTestKotlin` | Passed (zero errors) |
-| **Splash & Login UI Tests** | `AccessPathUiTest.kt` (`SplashScreen` render, retry state, `SignInScreen` controls & conditional Google button) | Written & compiled; Robolectric execution not re-run in this offline environment |
-| **Navigation, Responsive & Font Scale UI Tests** | `AccessPathUiTest.kt` (5-tab switching, Explore add/rate/search, Place Detail, tablet `NavigationRail`, `200%` font scale on `340dp` dark mode, invalid map coords) | Written & compiled; Robolectric execution not re-run |
-| **Domain Logic & Room Migration Tests** | `ExampleRobolectricTest.kt` (15 starter venues, 3-photo assets, 7-stage journeys, `CanIVisitEngine` barrier masking, map math, Room schema) | Present & compiled; execution not re-run |
-| **Firestore Security Rules Tests** | `firestore.test.js` | Present in repository; requires Firebase Emulator Suite to execute |
-| **Live Firebase Auth / Sync / GPS / Maps** | Physical device or emulator testing | Not executed (no emulator/ADB or Firebase config in this environment) |
+| **App Compilation** | `compile_applet` (`assembleDebug` pipeline) | **Passed** cleanly |
+| **Authentication & Registration Audit** | `AuthRegistrationAuditTest.kt` (`10 / 10` tests: resource/missing-key validation, form validation, trimmed signup + password preservation, all 11 Firebase SDK error codes + `ERROR_OPERATION_NOT_ALLOWED` retry recovery, partial Firestore failure sync retry, double-submit `Mutex`, session restore/logout cleanup, `320dp` & `768dp` layouts) | **Passed** (`10/10`) |
+| **Core Compose UI & Accessibility Tests** | `AccessPathUiTest.kt` (`13 / 13` tests: Splash, Login, SignUp banner, Forgot Password, 5-tab/rail switching, Add & Rate venue, Place Detail, invalid coords, empty search, `200%` font scale dark mode) | **Passed** (`13/13`) |
+| **Layout, Map, Saved & Recently Viewed Tests** | `LayoutAndRecentlyViewedTest.kt` (`8 / 8` tests: `320dp` & `768dp` Map headers, Saved search/empty/undo states, chronological Recently Viewed grouping, per-account history isolation & clear dialog) | **Passed** (`8/8`) |
+| **Multi-Photo & Carousel Tests** | `VenuePhotoAndCarouselTest.kt` (`6 / 6` tests: 15 venue categories, tri-state `Unknown` defaults, cover-first/flagged filtering, single/multi/empty carousel controls) | **Passed** (`6/6`) |
+| **Domain Logic & Room Migration Tests** | `ExampleRobolectricTest.kt` (`13 / 13` tests) & `ExampleUnitTest.kt` (`1 / 1` test) | **Passed** (`14/14`) |
+| **Firestore Security Rules Tests** | `firestore.test.js` | **Not Executed** (`@firebase/rules-unit-testing` / Firebase Emulator Suite not installed locally) |
+| **Live Firebase Email/Password Network & Device Tests** | Physical device or Android Emulator (`adb` / TalkBack / live Firebase Console `createUserWithEmailAndPassword`) | **Blocked / Not Executed** (no Android Emulator/ADB in container; Email/Password provider disabled in Firebase Console for `gen-lang-client-0105447914`) |
 | **Performance Benchmarks** | Startup time, frame drops, memory profiling | Not measured yet |
 
 ---
@@ -610,15 +616,14 @@ Verification status reported honestly from this workspace:
 ## Future Enhancements
 
 ### Short-Term
-- [ ] Attach live Firebase project configuration (`google-services.json`, OAuth Web Client ID, deployed `firestore.rules`) and complete end-to-end Auth/Sync verification.
+- [ ] Enable the **Email/Password** sign-in provider in Firebase Console (`gen-lang-client-0105447914` → Authentication → Sign-in method) and complete live device testing for registration, login, and Google Sign-In.
+- [ ] Deploy `firestore.rules` and `storage.rules` and verify live Firebase Cloud Storage photo uploads on a physical device or emulator.
 - [ ] Capture and commit real device/emulator screenshots in `docs/screenshots/`.
-- [ ] Execute `ExampleRobolectricTest`, `AccessPathUiTest`, and `firestore.test.js` in CI with cached dependencies.
-- [ ] Replace deprecated `fallbackToDestructiveMigration()` overload and `Icons.Filled.HelpOutline` warning.
+- [ ] Install Firebase Emulator / `@firebase/rules-unit-testing` in CI to execute `firestore.test.js`.
 
 ### Medium-Term
 - [ ] Wire Android `TextToSpeech` to the existing **Voice Guidance** toggle for spoken accessibility summaries and map announcements.
 - [ ] Integrate **Firebase Cloud Messaging (FCM)** for real-time barrier outage push alerts matching the existing Alerts preference toggle.
-- [ ] Add **Firebase Cloud Storage** uploads for community-contributed entrance/ramp/washroom photos.
 - [ ] Move Gemini summary requests behind an authenticated backend proxy and enable **Firebase App Check**.
 - [ ] Add community moderation workflows and verified accessibility reviewer badges.
 

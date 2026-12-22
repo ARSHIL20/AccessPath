@@ -333,30 +333,41 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `adaptive layout computes columns and navigation rail across breakpoints and 200 percent font scale`() {
+    fun `adaptive layout keeps bottom navigation and computes columns across breakpoints and 200 percent font scale`() {
         val extraCompact = computeAdaptiveLayoutSpec(320.dp, 1.0f)
         assertEquals(WindowLayoutTier.EXTRA_COMPACT, extraCompact.tier)
         assertEquals(1, extraCompact.gridColumns)
         assertFalse(extraCompact.useNavigationRail)
+        assertFalse(extraCompact.isTablet)
 
         val compact = computeAdaptiveLayoutSpec(412.dp, 1.0f)
         assertEquals(WindowLayoutTier.COMPACT, compact.tier)
         assertEquals(1, compact.gridColumns)
         assertFalse(compact.useNavigationRail)
+        assertFalse(compact.isTablet)
 
         val medium = computeAdaptiveLayoutSpec(700.dp, 1.0f)
         assertEquals(WindowLayoutTier.MEDIUM, medium.tier)
         assertEquals(2, medium.gridColumns)
-        assertTrue(medium.useNavigationRail)
+        assertFalse(medium.useNavigationRail)
+        assertTrue(medium.isTablet)
 
         val mediumLargeFont = computeAdaptiveLayoutSpec(700.dp, 2.0f)
         assertEquals(1, mediumLargeFont.gridColumns)
         assertTrue(mediumLargeFont.isLargeFontScale)
+        assertFalse(mediumLargeFont.useNavigationRail)
 
         val expanded = computeAdaptiveLayoutSpec(1000.dp, 1.0f)
         assertEquals(WindowLayoutTier.EXPANDED, expanded.tier)
         assertEquals(3, expanded.gridColumns)
-        assertTrue(expanded.useNavigationRail)
+        assertFalse(expanded.useNavigationRail)
+        assertTrue(expanded.isTablet)
+
+        val largeExpanded = computeAdaptiveLayoutSpec(1280.dp, 1.0f)
+        assertEquals(WindowLayoutTier.LARGE_EXPANDED, largeExpanded.tier)
+        assertEquals(4, largeExpanded.gridColumns)
+        assertFalse(largeExpanded.useNavigationRail)
+        assertTrue(largeExpanded.isTablet)
     }
 
     @Test

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -177,14 +178,20 @@ fun SavedScreen(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(safeTopAndHorizontal)
+                .windowInsetsPadding(safeTopAndHorizontal),
+            contentAlignment = Alignment.TopCenter
         ) {
             val layoutSpec = computeAdaptiveLayoutSpec(maxWidth, LocalDensity.current.fontScale)
             val horizontalPad = layoutSpec.horizontalPadding
             val recentCardWidth = (maxWidth * 0.72f).coerceIn(240.dp, 280.dp)
+            val savedColumns = layoutSpec.gridColumns.coerceIn(1, 2)
+            val savedRows = remember(filteredSavedPlaces, savedColumns) {
+                filteredSavedPlaces.chunked(savedColumns)
+            }
 
             LazyColumn(
                 modifier = Modifier
+                    .widthIn(max = layoutSpec.maxContentWidth)
                     .fillMaxSize()
                     .testTag("saved_lazy_list"),
                 contentPadding = PaddingValues(
@@ -505,7 +512,7 @@ fun SavedScreen(
                             }
                         }
                     }
-                } else {
+                } else if (savedColumns == 1) {
                     items(filteredSavedPlaces, key = { it.place.id }) { placeStats ->
                         val isCompared = comparedPlaces.any { it.place.id == placeStats.place.id }
                         SavedPlaceCard(
@@ -523,6 +530,37 @@ fun SavedScreen(
                             },
                             modifier = Modifier.padding(horizontal = horizontalPad)
                         )
+                    }
+                } else {
+                    items(savedRows, key = { row -> row.joinToString("_") { it.place.id } }) { rowItems ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = horizontalPad),
+                            horizontalArrangement = Arrangement.spacedBy(layoutSpec.gridSpacing)
+                        ) {
+                            rowItems.forEach { placeStats ->
+                                val isCompared = comparedPlaces.any { it.place.id == placeStats.place.id }
+                                SavedPlaceCard(
+                                    placeStats = placeStats,
+                                    remotePhotos = venuePhotosByPlaceId[placeStats.place.id].orEmpty(),
+                                    userProfile = userProfile,
+                                    isCompared = isCompared,
+                                    distanceLabel = distanceLabelFor(placeStats),
+                                    onOpenDetails = { onPlaceSelected(placeStats.place.id) },
+                                    onToggleBookmark = { onToggleBookmark(placeStats.place.id) },
+                                    onToggleCompare = { onToggleCompare(placeStats.place.id) },
+                                    onManageVisitPlan = { editingPlanPlace = placeStats },
+                                    onToggleChecklistItem = { itemId ->
+                                        onToggleChecklistItem(placeStats.place.id, itemId)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            repeat(savedColumns - rowItems.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
 

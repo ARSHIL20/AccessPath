@@ -55,8 +55,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -930,35 +928,6 @@ fun AccessPathBottomSheet(
                 .padding(bottom = AppSpacing.xl),
             content = content
         )
-    }
-}
-
-@Composable
-fun AccessPathBottomNavigation(
-    items: List<Triple<String, String, ImageVector>>,
-    selectedRoute: String,
-    onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    NavigationBar(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = modifier
-    ) {
-        items.forEach { (route, label, icon) ->
-            val selected = route == selectedRoute
-            NavigationBarItem(
-                selected = selected,
-                onClick = { onSelect(route) },
-                icon = { Icon(icon, contentDescription = label) },
-                label = {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1
-                    )
-                }
-            )
-        }
     }
 }
 

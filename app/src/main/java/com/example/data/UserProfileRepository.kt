@@ -50,6 +50,9 @@ class UserProfileRepository(
     private val _accessibilityPassport = MutableStateFlow(loadInitialPassport())
     val accessibilityPassport: StateFlow<AccessibilityPassport> = _accessibilityPassport.asStateFlow()
 
+    private val _isProfileSyncPending = MutableStateFlow(false)
+    val isProfileSyncPending: StateFlow<Boolean> = _isProfileSyncPending.asStateFlow()
+
     @Volatile
     private var activeUid: String? = null
     private var cloudSyncJob: Job? = null
@@ -105,6 +108,7 @@ class UserProfileRepository(
         if (uid == null) {
             activeUid = null
             cloudSyncJob?.cancel()
+            _isProfileSyncPending.value = false
             _userProfile.value = defaultGuestProfile
             return
         }
@@ -113,7 +117,7 @@ class UserProfileRepository(
         val current = _userProfile.value
         val seeded = current.copy(
             id = uid,
-            fullName = if (current.id == "guest_local" || current.fullName == "Guest Visitor") {
+            fullName = if (current.id != uid || current.id == "guest_local" || current.fullName == "Guest Visitor") {
                 displayName?.takeIf { it.isNotBlank() } ?: "AccessPath Member"
             } else current.fullName,
             email = email?.takeIf { it.isNotBlank() } ?: current.email,
@@ -143,8 +147,15 @@ class UserProfileRepository(
                         )
                         _userProfile.value = merged
                         dao?.upsertUserProfile(merged.toEntity())
+                        _isProfileSyncPending.value = false
                     } else {
-                        sync.upsertPrivateProfile(uid, _userProfile.value)
+                        val upsertResult = sync.upsertPrivateProfile(uid, _userProfile.value)
+                        _isProfileSyncPending.value = upsertResult.isFailure
+                        if (upsertResult.isSuccess) {
+                            secureVault?.remove(SecureVault.KEY_PENDING_PROFILE_SYNC_UID)
+                            secureVault?.remove(SecureVault.KEY_PENDING_PROFILE_NAME)
+                            secureVault?.remove(SecureVault.KEY_PENDING_PROFILE_EMAIL)
+                        }
                     }
                 }
             }

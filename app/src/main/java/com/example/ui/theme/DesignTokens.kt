@@ -71,9 +71,9 @@ object AppMotion {
 enum class WindowLayoutTier {
     EXTRA_COMPACT, // < 360dp: 1 col, 12dp padding
     COMPACT,       // 360..599dp: 1 col, 16dp padding
-    MEDIUM,        // 600..839dp: 2 cols, 24dp padding (NavigationRail)
-    EXPANDED,      // 840..1199dp: 3 cols, 32dp padding (NavigationRail)
-    LARGE_EXPANDED // >= 1200dp: 4 cols, 40dp padding (NavigationRail)
+    MEDIUM,        // 600..839dp: 2 cols, 24dp padding
+    EXPANDED,      // 840..1199dp: 3 cols, 32dp padding
+    LARGE_EXPANDED // >= 1200dp: 4 cols, 40dp padding
 }
 
 @Immutable
@@ -85,11 +85,13 @@ data class AdaptiveLayoutSpec(
     val maxContentWidth: Dp,
     val useNavigationRail: Boolean,
     val useTwoPaneDetail: Boolean,
-    val isLargeFontScale: Boolean
+    val isLargeFontScale: Boolean,
+    val isTablet: Boolean = false
 )
 
 /**
  * Adaptive layout computation aligned with Phase 4 responsive breakpoints and >=150% font scale adjustments.
+ * Primary navigation always remains anchored at the bottom across all screen widths and orientations.
  */
 fun computeAdaptiveLayoutSpec(
     availableWidthDp: Dp,
@@ -97,6 +99,7 @@ fun computeAdaptiveLayoutSpec(
 ): AdaptiveLayoutSpec {
     val width = availableWidthDp.value
     val isLargeFont = fontScale >= 1.5f
+    val isTabletWidth = width >= 600f
 
     val (tier, baseColumns, padding) = when {
         width < 360f -> Triple(WindowLayoutTier.EXTRA_COMPACT, 1, 12.dp)
@@ -122,8 +125,9 @@ fun computeAdaptiveLayoutSpec(
             WindowLayoutTier.EXPANDED -> 1120.dp
             else -> availableWidthDp
         },
-        useNavigationRail = width >= 600f,
+        useNavigationRail = false,
         useTwoPaneDetail = width >= 840f && !isLargeFont,
-        isLargeFontScale = isLargeFont
+        isLargeFontScale = isLargeFont,
+        isTablet = isTabletWidth
     )
 }

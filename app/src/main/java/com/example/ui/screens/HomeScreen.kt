@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -67,6 +69,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -100,6 +103,7 @@ import com.example.ui.components.RecentlyViewedCard
 import com.example.ui.theme.AppIconSize
 import com.example.ui.theme.AppSpacing
 import com.example.ui.theme.LocalReducedMotion
+import com.example.ui.theme.computeAdaptiveLayoutSpec
 import java.util.Locale
 
 /**
@@ -218,19 +222,34 @@ fun HomeScreen(
             .fillMaxSize()
             .testTag("home_screen")
     ) { innerPadding ->
-        LazyColumn(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .testTag("home_lazy_list"),
-            contentPadding = PaddingValues(
-                start = AppSpacing.lg,
-                end = AppSpacing.lg,
-                top = AppSpacing.md,
-                bottom = AppSpacing.xxl
-            ),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.lg)
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
         ) {
+            val layoutSpec = computeAdaptiveLayoutSpec(
+                availableWidthDp = maxWidth,
+                fontScale = LocalDensity.current.fontScale
+            )
+            val featuredColumns = layoutSpec.gridColumns.coerceIn(1, 3)
+            val featuredRows = remember(featuredPlaces, featuredColumns) {
+                featuredPlaces.chunked(featuredColumns)
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = layoutSpec.maxContentWidth)
+                    .fillMaxSize()
+                    .testTag("home_lazy_list"),
+                contentPadding = PaddingValues(
+                    start = layoutSpec.horizontalPadding,
+                    end = layoutSpec.horizontalPadding,
+                    top = AppSpacing.md,
+                    bottom = AppSpacing.xxl
+                ),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.lg)
+            ) {
             // 1. Compact Top App Bar (Logo + Name left, Alerts + Profile right — NO greeting!)
             item {
                 Row(
@@ -611,14 +630,37 @@ fun HomeScreen(
                     )
                 }
 
-                items(featuredPlaces, key = { "feat_${it.place.id}" }) { placeStats ->
-                    HomePreviewPlaceCard(
-                        placeStats = placeStats,
-                        remotePhotos = venuePhotosByPlaceId[placeStats.place.id].orEmpty(),
-                        distanceLabel = distanceLabelFor(placeStats),
-                        onClick = { onPlaceSelected(placeStats.place.id) },
-                        onToggleBookmark = { onToggleBookmark(placeStats.place.id) }
-                    )
+                if (featuredColumns == 1) {
+                    items(featuredPlaces, key = { "feat_${it.place.id}" }) { placeStats ->
+                        HomePreviewPlaceCard(
+                            placeStats = placeStats,
+                            remotePhotos = venuePhotosByPlaceId[placeStats.place.id].orEmpty(),
+                            distanceLabel = distanceLabelFor(placeStats),
+                            onClick = { onPlaceSelected(placeStats.place.id) },
+                            onToggleBookmark = { onToggleBookmark(placeStats.place.id) }
+                        )
+                    }
+                } else {
+                    items(featuredRows, key = { row -> row.joinToString("_") { it.place.id } }) { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(layoutSpec.gridSpacing)
+                        ) {
+                            rowItems.forEach { placeStats ->
+                                HomePreviewPlaceCard(
+                                    placeStats = placeStats,
+                                    remotePhotos = venuePhotosByPlaceId[placeStats.place.id].orEmpty(),
+                                    distanceLabel = distanceLabelFor(placeStats),
+                                    onClick = { onPlaceSelected(placeStats.place.id) },
+                                    onToggleBookmark = { onToggleBookmark(placeStats.place.id) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            repeat(featuredColumns - rowItems.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
                 }
             }
 
@@ -658,6 +700,7 @@ fun HomeScreen(
                     }
                 }
             }
+        }
         }
     }
 
@@ -827,7 +870,8 @@ private fun HomePreviewPlaceCard(
     remotePhotos: List<VenuePhoto> = emptyList(),
     distanceLabel: String?,
     onClick: () -> Unit,
-    onToggleBookmark: () -> Unit = {}
+    onToggleBookmark: () -> Unit = {},
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val place = placeStats.place
@@ -840,7 +884,7 @@ private fun HomePreviewPlaceCard(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag("home_preview_card_${place.id}")
     ) {

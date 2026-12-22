@@ -3,14 +3,32 @@ package com.example.ui
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Explore
@@ -25,27 +43,31 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -164,6 +186,7 @@ fun AccessPathApp(
                     isGoogleSignInAvailable = viewModel.isGoogleSignInAvailable,
                     isEmailPasswordDisabled = isEmailPasswordDisabled,
                     firebaseProjectId = viewModel.firebaseProjectId,
+                    firebaseConfigError = viewModel.firebaseConfigError,
                     onEmailPasswordSignIn = viewModel::signInWithEmailPassword,
                     onGoogleSignIn = { viewModel.signInWithGoogle(context) },
                     onForgotPasswordClick = { viewModel.navigateAuthEntry(AuthEntryDestination.FORGOT_PASSWORD) },
@@ -178,9 +201,11 @@ fun AccessPathApp(
                 SignUpScreen(
                     isBusy = isAuthBusy,
                     errorMessage = authMessage,
+                    isFirebaseAvailable = viewModel.isFirebaseAuthAvailable,
                     isGoogleSignInAvailable = viewModel.isGoogleSignInAvailable,
                     isEmailPasswordDisabled = isEmailPasswordDisabled,
                     firebaseProjectId = viewModel.firebaseProjectId,
+                    firebaseConfigError = viewModel.firebaseConfigError,
                     onCreateAccount = viewModel::signUpWithEmailPassword,
                     onGoogleSignIn = { viewModel.signInWithGoogle(context) },
                     onLogInClick = { viewModel.navigateAuthEntry(AuthEntryDestination.SIGN_IN) },
@@ -292,81 +317,73 @@ private fun MainAppScaffold(
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val density = LocalDensity.current
         val layoutSpec = computeAdaptiveLayoutSpec(
             availableWidthDp = maxWidth,
-            fontScale = LocalDensity.current.fontScale
+            fontScale = density.fontScale
         )
+        val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+        val showBottomNav = showPrimaryNav && !isImeVisible
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
-                if (showPrimaryNav && !layoutSpec.useNavigationRail) {
+                if (showBottomNav) {
                     AccessPathBottomBar(
                         currentRoute = currentRoute,
+                        isTablet = layoutSpec.isTablet,
                         onNavigate = ::navigateToPrimaryTab
                     )
                 }
             }
         ) { innerPadding ->
-            Row(
+            Surface(
+                color = MaterialTheme.colorScheme.background,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .imePadding()
             ) {
-                if (showPrimaryNav && layoutSpec.useNavigationRail) {
-                    AccessPathNavRail(
-                        currentRoute = currentRoute,
-                        onNavigate = ::navigateToPrimaryTab
-                    )
-                }
-
-                Surface(
-                    color = MaterialTheme.colorScheme.background,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                ) {
-                    AccessPathNavHost(
-                        navController = navController,
-                        viewModel = viewModel,
-                        authSession = authSession,
-                        isAuthBusy = isAuthBusy,
-                        authMessage = authMessage,
-                        appearanceMode = appearanceMode,
-                        onAppearanceModeChanged = onAppearanceModeChanged,
-                        languageCode = languageCode,
-                        onLanguageCodeChanged = onLanguageCodeChanged,
-                        highContrast = highContrast,
-                        onHighContrastChanged = onHighContrastChanged,
-                        reducedMotionEnabled = reducedMotionEnabled,
-                        onReducedMotionChanged = onReducedMotionChanged,
-                        notificationsEnabled = notificationsEnabled,
-                        onNotificationsEnabledChanged = onNotificationsEnabledChanged,
-                        voiceGuidanceEnabled = voiceGuidanceEnabled,
-                        onVoiceGuidanceChanged = onVoiceGuidanceChanged,
-                        autoPlayCarouselsEnabled = autoPlayCarouselsEnabled,
-                        onAutoPlayCarouselsChanged = onAutoPlayCarouselsChanged,
-                        onNavigatePrimary = ::navigateToPrimaryTab,
-                        onOpenPlaceDetail = ::navigateToPlaceDetail,
-                        onOpenPhotoGallery = { placeId, index ->
-                            navController.navigate(photoGalleryRoute(placeId, index)) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onOpenNotifications = {
-                            navController.navigate(ROUTE_NOTIFICATIONS) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onOpenRecentlyViewed = {
-                            navController.navigate(ROUTE_RECENTLY_VIEWED) {
-                                launchSingleTop = true
-                            }
+                AccessPathNavHost(
+                    navController = navController,
+                    viewModel = viewModel,
+                    authSession = authSession,
+                    isAuthBusy = isAuthBusy,
+                    authMessage = authMessage,
+                    appearanceMode = appearanceMode,
+                    onAppearanceModeChanged = onAppearanceModeChanged,
+                    languageCode = languageCode,
+                    onLanguageCodeChanged = onLanguageCodeChanged,
+                    highContrast = highContrast,
+                    onHighContrastChanged = onHighContrastChanged,
+                    reducedMotionEnabled = reducedMotionEnabled,
+                    onReducedMotionChanged = onReducedMotionChanged,
+                    notificationsEnabled = notificationsEnabled,
+                    onNotificationsEnabledChanged = onNotificationsEnabledChanged,
+                    voiceGuidanceEnabled = voiceGuidanceEnabled,
+                    onVoiceGuidanceChanged = onVoiceGuidanceChanged,
+                    autoPlayCarouselsEnabled = autoPlayCarouselsEnabled,
+                    onAutoPlayCarouselsChanged = onAutoPlayCarouselsChanged,
+                    onNavigatePrimary = ::navigateToPrimaryTab,
+                    onOpenPlaceDetail = ::navigateToPlaceDetail,
+                    onOpenPhotoGallery = { placeId, index ->
+                        navController.navigate(photoGalleryRoute(placeId, index)) {
+                            launchSingleTop = true
                         }
-                    )
-                }
+                    },
+                    onOpenNotifications = {
+                        navController.navigate(ROUTE_NOTIFICATIONS) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onOpenRecentlyViewed = {
+                        navController.navigate(ROUTE_RECENTLY_VIEWED) {
+                            launchSingleTop = true
+                        }
+                    }
+                )
             }
         }
     }
@@ -375,94 +392,121 @@ private fun MainAppScaffold(
 @Composable
 private fun AccessPathBottomBar(
     currentRoute: String,
+    isTablet: Boolean,
     onNavigate: (PrimaryTab) -> Unit
 ) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        androidx.compose.foundation.layout.Column {
-            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                tonalElevation = 0.dp,
-                modifier = Modifier.testTag("app_bottom_nav_bar")
+    val reducedMotion = LocalReducedMotion.current
+    val navBarInsets = WindowInsets.navigationBars.only(
+        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+    )
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 0.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("app_bottom_nav_bar")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(navBarInsets),
+                contentAlignment = Alignment.Center
             ) {
-                PRIMARY_NAV_ITEMS.forEach { item ->
-                    val selected = currentRoute == item.tab.route
-                    val labelText = stringResource(item.labelRes)
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { onNavigate(item.tab) },
-                        icon = {
-                            Icon(
-                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                contentDescription = labelText
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = labelText,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                maxLines = 1
-                            )
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                        ),
-                        modifier = Modifier.testTag(item.testTag)
-                    )
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = 680.dp)
+                        .fillMaxWidth()
+                        .heightIn(min = if (isTablet) 72.dp else 68.dp)
+                        .padding(horizontal = if (isTablet) 12.dp else 4.dp, vertical = 4.dp)
+                        .selectableGroup()
+                        .testTag("app_bottom_nav_items_container"),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PRIMARY_NAV_ITEMS.forEach { item ->
+                        val selected = currentRoute == item.tab.route
+                        val labelText = stringResource(item.labelRes)
+                        val contentTint by animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            animationSpec = tween(durationMillis = if (reducedMotion) 0 else 180),
+                            label = "nav_tint_${item.tab.route}"
+                        )
+                        val pillColor by animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                Color.Transparent
+                            },
+                            animationSpec = tween(durationMillis = if (reducedMotion) 0 else 180),
+                            label = "nav_pill_${item.tab.route}"
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 56.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .selectable(
+                                    selected = selected,
+                                    onClick = { onNavigate(item.tab) },
+                                    role = Role.Tab
+                                )
+                                .semantics {
+                                    contentDescription = labelText
+                                }
+                                .testTag(item.testTag),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                                modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(52.dp)
+                                        .height(30.dp)
+                                        .clip(RoundedCornerShape(15.dp))
+                                        .background(pillColor),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                        contentDescription = null,
+                                        tint = contentTint,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                                Text(
+                                    text = labelText,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                    ),
+                                    color = contentTint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    softWrap = false,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun AccessPathNavRail(
-    currentRoute: String,
-    onNavigate: (PrimaryTab) -> Unit
-) {
-    NavigationRail(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier
-            .fillMaxHeight()
-            .testTag("app_nav_rail")
-    ) {
-        Spacer(modifier = Modifier.weight(0.15f))
-        PRIMARY_NAV_ITEMS.forEach { item ->
-            val selected = currentRoute == item.tab.route
-            val labelText = stringResource(item.labelRes)
-            NavigationRailItem(
-                selected = selected,
-                onClick = { onNavigate(item.tab) },
-                icon = {
-                    Icon(
-                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                        contentDescription = labelText
-                    )
-                },
-                label = {
-                    Text(
-                        text = labelText,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1
-                    )
-                },
-                colors = NavigationRailItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                ),
-                modifier = Modifier.testTag(item.testTag)
-            )
-        }
-        Spacer(modifier = Modifier.weight(0.85f))
     }
 }
 

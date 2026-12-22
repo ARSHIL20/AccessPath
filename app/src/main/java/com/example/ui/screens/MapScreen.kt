@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -99,6 +101,7 @@ fun MapScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(safeTopAndHorizontal)
+                    .navigationBarsPadding()
             ) {
                 InteractiveVenuesMap(
                     places = places,
@@ -142,108 +145,119 @@ fun MapScreen(
             )
 
             Column(modifier = Modifier.fillMaxSize()) {
-                // Properly inset header matching Saved Venues & Recently Viewed
-                AccessPathPageHeader(
-                    title = stringResource(R.string.map_header_title),
-                    subtitle = "${places.size} venues • ${activeCity.shortName} • ${userProfile.title}",
-                    horizontalPadding = layoutSpec.horizontalPadding,
-                    topSpacing = AppSpacing.topBreathing,
-                    bottomSpacing = AppSpacing.md,
-                    titleTestTag = "map_header_title",
-                    actions = {
-                        OutlinedButton(
-                            onClick = onOpenListView,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier
-                                .heightIn(min = AppSpacing.minTouchTarget)
-                                .testTag("map_switch_to_list_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Explore", maxLines = 1)
-                        }
-                    }
-                )
-
-                // Search Bar
-                AccessPathSearchBar(
-                    query = searchQuery,
-                    onQueryChange = onSearchQueryChanged,
-                    placeholder = stringResource(R.string.map_search_placeholder),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = layoutSpec.horizontalPadding)
-                        .testTag("map_search_bar")
-                )
-
-                // Compact horizontal filter chips
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = AppSpacing.sm, bottom = AppSpacing.md)
-                        .testTag("map_filter_chips_row"),
-                    contentPadding = PaddingValues(horizontal = layoutSpec.horizontalPadding),
-                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = androidx.compose.ui.Alignment.TopCenter
                 ) {
-                    item {
-                        AccessPathFilterChip(
-                            selected = isAllSelected,
-                            label = "All Places",
-                            leadingIcon = Icons.Default.Apps,
-                            onClick = onResetFilters,
-                            modifier = Modifier.testTag("map_chip_all")
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = layoutSpec.maxContentWidth)
+                            .fillMaxWidth()
+                    ) {
+                        // Properly inset header matching Saved Venues & Recently Viewed
+                        AccessPathPageHeader(
+                            title = stringResource(R.string.map_header_title),
+                            subtitle = "${places.size} venues • ${activeCity.shortName} • ${userProfile.title}",
+                            horizontalPadding = layoutSpec.horizontalPadding,
+                            topSpacing = AppSpacing.topBreathing,
+                            bottomSpacing = AppSpacing.md,
+                            titleTestTag = "map_header_title",
+                            actions = {
+                                OutlinedButton(
+                                    onClick = onOpenListView,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .heightIn(min = AppSpacing.minTouchTarget)
+                                        .testTag("map_switch_to_list_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Explore", maxLines = 1)
+                                }
+                            }
                         )
-                    }
-                    item {
-                        AccessPathFilterChip(
-                            selected = onlySuitableFilter,
-                            label = "Wheelchair Accessible",
-                            leadingIcon = Icons.AutoMirrored.Filled.Accessible,
-                            onClick = { onToggleOnlySuitable(!onlySuitableFilter) },
-                            modifier = Modifier.testTag("map_chip_wheelchair")
+
+                        // Search Bar
+                        AccessPathSearchBar(
+                            query = searchQuery,
+                            onQueryChange = onSearchQueryChanged,
+                            placeholder = stringResource(R.string.map_search_placeholder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = layoutSpec.horizontalPadding)
+                                .testTag("map_search_bar")
                         )
-                    }
-                    item {
-                        AccessPathFilterChip(
-                            selected = selectedCategories.contains(AccessibilityCategory.STEP_FREE),
-                            label = "Step-Free Access",
-                            leadingIcon = AccessibilityCategory.STEP_FREE.icon,
-                            onClick = { onToggleCategory(AccessibilityCategory.STEP_FREE) },
-                            modifier = Modifier.testTag("map_chip_step_free")
-                        )
-                    }
-                    item {
-                        AccessPathFilterChip(
-                            selected = onlyParkingFilter,
-                            label = "Accessible Parking",
-                            leadingIcon = Icons.Default.LocalParking,
-                            onClick = { onToggleOnlyParking(!onlyParkingFilter) },
-                            modifier = Modifier.testTag("map_chip_parking")
-                        )
-                    }
-                    item {
-                        AccessPathFilterChip(
-                            selected = selectedCategories.contains(AccessibilityCategory.LIFTS),
-                            label = "Elevators",
-                            leadingIcon = Icons.Default.Elevator,
-                            onClick = { onToggleCategory(AccessibilityCategory.LIFTS) },
-                            modifier = Modifier.testTag("map_chip_elevators")
-                        )
-                    }
-                    item {
-                        AccessPathFilterChip(
-                            selected = selectedCategories.contains(AccessibilityCategory.ACCESSIBLE_WASHROOMS),
-                            label = "Accessible Washrooms",
-                            leadingIcon = Icons.Default.Wc,
-                            onClick = { onToggleCategory(AccessibilityCategory.ACCESSIBLE_WASHROOMS) },
-                            modifier = Modifier.testTag("map_chip_washrooms")
-                        )
+
+                        // Compact horizontal filter chips
+                        LazyRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = AppSpacing.sm, bottom = AppSpacing.md)
+                                .testTag("map_filter_chips_row"),
+                            contentPadding = PaddingValues(horizontal = layoutSpec.horizontalPadding),
+                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+                        ) {
+                            item {
+                                AccessPathFilterChip(
+                                    selected = isAllSelected,
+                                    label = "All Places",
+                                    leadingIcon = Icons.Default.Apps,
+                                    onClick = onResetFilters,
+                                    modifier = Modifier.testTag("map_chip_all")
+                                )
+                            }
+                            item {
+                                AccessPathFilterChip(
+                                    selected = onlySuitableFilter,
+                                    label = "Wheelchair Accessible",
+                                    leadingIcon = Icons.AutoMirrored.Filled.Accessible,
+                                    onClick = { onToggleOnlySuitable(!onlySuitableFilter) },
+                                    modifier = Modifier.testTag("map_chip_wheelchair")
+                                )
+                            }
+                            item {
+                                AccessPathFilterChip(
+                                    selected = selectedCategories.contains(AccessibilityCategory.STEP_FREE),
+                                    label = "Step-Free Access",
+                                    leadingIcon = AccessibilityCategory.STEP_FREE.icon,
+                                    onClick = { onToggleCategory(AccessibilityCategory.STEP_FREE) },
+                                    modifier = Modifier.testTag("map_chip_step_free")
+                                )
+                            }
+                            item {
+                                AccessPathFilterChip(
+                                    selected = onlyParkingFilter,
+                                    label = "Accessible Parking",
+                                    leadingIcon = Icons.Default.LocalParking,
+                                    onClick = { onToggleOnlyParking(!onlyParkingFilter) },
+                                    modifier = Modifier.testTag("map_chip_parking")
+                                )
+                            }
+                            item {
+                                AccessPathFilterChip(
+                                    selected = selectedCategories.contains(AccessibilityCategory.LIFTS),
+                                    label = "Elevators",
+                                    leadingIcon = Icons.Default.Elevator,
+                                    onClick = { onToggleCategory(AccessibilityCategory.LIFTS) },
+                                    modifier = Modifier.testTag("map_chip_elevators")
+                                )
+                            }
+                            item {
+                                AccessPathFilterChip(
+                                    selected = selectedCategories.contains(AccessibilityCategory.ACCESSIBLE_WASHROOMS),
+                                    label = "Accessible Washrooms",
+                                    leadingIcon = Icons.Default.Wc,
+                                    onClick = { onToggleCategory(AccessibilityCategory.ACCESSIBLE_WASHROOMS) },
+                                    modifier = Modifier.testTag("map_chip_washrooms")
+                                )
+                            }
+                        }
                     }
                 }
 

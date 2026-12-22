@@ -171,7 +171,14 @@ class AccessPathRepository(
         if (activeUid == uid && cloudSyncJob?.isActive == true) return
         activeUid = uid
         cloudSyncJob?.cancel()
-        if (uid == null || firestoreSync == null) return
+        if (uid == null) {
+            visitPlansState.value = emptyMap()
+            placesState.value = placesState.value.map { place ->
+                if (place.isBookmarked) place.copy(isBookmarked = false) else place
+            }
+            return
+        }
+        if (firestoreSync == null) return
 
         cloudSyncJob = repoScope.launch {
             launch {

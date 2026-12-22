@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -94,6 +95,7 @@ fun SignInScreen(
     isGoogleSignInAvailable: Boolean = false,
     isEmailPasswordDisabled: Boolean = false,
     firebaseProjectId: String? = null,
+    firebaseConfigError: String? = null,
     onEmailPasswordSignIn: (String, String) -> Unit = { _, _ -> },
     onGoogleSignIn: () -> Unit = {},
     onForgotPasswordClick: () -> Unit = {},
@@ -118,7 +120,7 @@ fun SignInScreen(
     }
 
     fun attemptSignIn() {
-        if (isBusy || isEmailPasswordDisabled) return
+        if (isBusy) return
         val cleanEmail = email.trim()
         when {
             cleanEmail.isBlank() -> localError = "Please enter your email address."
@@ -140,6 +142,7 @@ fun SignInScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .navigationBarsPadding()
                 .imePadding()
                 .verticalScroll(scrollState)
                 .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.xl),
@@ -210,8 +213,9 @@ fun SignInScreen(
                     )
                 } else if (!isFirebaseAvailable) {
                     AuthBanner(
-                        message = "Firebase Auth config (google-services.json) is missing in this build.",
-                        isError = false,
+                        message = firebaseConfigError
+                            ?: "Firebase Auth config (google-services.json) is missing in this build.",
+                        isError = true,
                         onDismiss = null
                     )
                 }
@@ -297,7 +301,7 @@ fun SignInScreen(
                         AccessPathButton(
                             text = stringResource(R.string.action_sign_in),
                             onClick = ::attemptSignIn,
-                            enabled = !isBusy && !isEmailPasswordDisabled,
+                            enabled = !isBusy,
                             isLoading = isBusy,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -412,9 +416,11 @@ fun SignInScreen(
 fun SignUpScreen(
     isBusy: Boolean,
     errorMessage: String?,
+    isFirebaseAvailable: Boolean = true,
     isGoogleSignInAvailable: Boolean = false,
     isEmailPasswordDisabled: Boolean = false,
     firebaseProjectId: String? = null,
+    firebaseConfigError: String? = null,
     onCreateAccount: (fullName: String, email: String, password: String) -> Unit,
     onGoogleSignIn: () -> Unit,
     onLogInClick: () -> Unit,
@@ -448,7 +454,7 @@ fun SignUpScreen(
     }
 
     fun attemptSignUp() {
-        if (isBusy || isEmailPasswordDisabled) return
+        if (isBusy) return
         val cleanName = fullName.trim()
         val cleanEmail = email.trim()
         when {
@@ -473,6 +479,7 @@ fun SignUpScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .navigationBarsPadding()
                 .imePadding()
                 .verticalScroll(scrollState)
                 .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.md),
@@ -551,6 +558,13 @@ fun SignUpScreen(
                             onDismissError()
                         }
                     )
+                } else if (!isFirebaseAvailable) {
+                    AuthBanner(
+                        message = firebaseConfigError
+                            ?: "Firebase Auth config (google-services.json) is missing in this build.",
+                        isError = true,
+                        onDismiss = null
+                    )
                 }
 
                 Card(
@@ -606,7 +620,9 @@ fun SignUpScreen(
                             trailingIcon = {
                                 IconButton(
                                     onClick = { showPassword = !showPassword },
-                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("signup_toggle_password")
                                 ) {
                                     Icon(
                                         imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
@@ -640,7 +656,9 @@ fun SignUpScreen(
                             trailingIcon = {
                                 IconButton(
                                     onClick = { showConfirmPassword = !showConfirmPassword },
-                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("signup_toggle_confirm_password")
                                 ) {
                                     Icon(
                                         imageVector = if (showConfirmPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
@@ -688,7 +706,7 @@ fun SignUpScreen(
                         AccessPathButton(
                             text = stringResource(R.string.action_create_account),
                             onClick = ::attemptSignUp,
-                            enabled = !isBusy && !isEmailPasswordDisabled,
+                            enabled = !isBusy,
                             isLoading = isBusy,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -770,7 +788,7 @@ fun ForgotPasswordScreen(
     val displayError = localError ?: errorMessage
 
     fun submitReset() {
-        if (isBusy || cooldownSeconds > 0 || isEmailPasswordDisabled) return
+        if (isBusy || cooldownSeconds > 0) return
         val cleanEmail = email.trim()
         if (!Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
             localError = "Enter a valid email address."
@@ -792,6 +810,7 @@ fun ForgotPasswordScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .navigationBarsPadding()
                 .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.md),
@@ -913,7 +932,7 @@ fun ForgotPasswordScreen(
                                 else -> stringResource(R.string.action_send_reset)
                             },
                             onClick = ::submitReset,
-                            enabled = cooldownSeconds == 0 && !isBusy && !isEmailPasswordDisabled,
+                            enabled = cooldownSeconds == 0 && !isBusy,
                             isLoading = isBusy,
                             modifier = Modifier
                                 .fillMaxWidth()
